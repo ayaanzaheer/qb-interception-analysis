@@ -64,7 +64,7 @@ c5.metric("Rank (1 = safest)", f"{int(ranked.loc[in_rank, 'rank'].iloc[0])} of {
 if row["p_value"] < 0.05:
     st.write(f"The gap is statistically significant (p = {row['p_value']:.3f}).")
 else:
-    st.write(f"The gap is within normal luck (p = {row['p_value']:.2f}), so it is not statistically significant.")
+    st.write(f"The gap is within normal luck (p = {row["p_value"]:.3f}), so it is not statistically significant.")
 
 left, right = st.columns(2)
 
