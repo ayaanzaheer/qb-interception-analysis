@@ -4,6 +4,8 @@ Josh Allen has a reputation for risky throws and turnovers. This project asks a 
 
 To answer it, I built an interception probability model on every NFL pass from 2018 to 2026 and ranked 41 quarterbacks by **interceptions over expected**. The Streamlit dashboard works for any QB.
 
+**Live dashboard:** [qb-interceptions.streamlit.app](https://qb-interceptions.streamlit.app/)
+
 **Tech stack:** Python, SQL (DuckDB), pandas, scikit-learn, XGBoost, SHAP, SciPy, Streamlit, Tableau
 
 ## The answer
@@ -102,7 +104,7 @@ Both models predict well calibrated totals: 755.5 expected vs 738 actual interce
 
 ## Dashboard
 
-`app.py` is a Streamlit app: pick any QB and season range to see interceptions over expected by season, by throw depth, risk vs reward, and a full leaderboard.
+[Live here](https://qb-interceptions.streamlit.app/). `app.py` is a Streamlit app: pick any QB and season range to see interceptions over expected by season, by throw depth, risk vs reward, and a full leaderboard.
 
 ```
 streamlit run app.py
