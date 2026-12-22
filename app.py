@@ -188,6 +188,51 @@ with tabs[0]:
         fig.update_layout(title="INT rate by season (%)")
         st.plotly_chart(style(fig), width="stretch")
 
+    # risk vs reward: do the risky throws pay off, interceptions included?
+    st.subheader("Risk vs reward: what do his risky throws produce?")
+    st.caption("Every throw is put in one of 5 groups by its interception risk (each group is 20% of all NFL throws). "
+               "EPA = expected points added: how much a throw changed the team's expected points. It includes interceptions, "
+               "so a risky throw only shows positive value if its big gains outweigh its turnovers.")
+    cuts = throws["xint"].quantile([0.2, 0.4, 0.6, 0.8]).tolist()
+    band_names = ["Safest", "Low", "Medium", "High", "Riskiest"]
+
+    def band(x):
+        return pd.cut(x, [-1] + cuts + [2], labels=band_names)
+
+    risky_me = me[me["xint"] >= cuts[3]]
+    safe_me = me[me["xint"] < cuts[3]]
+    risky_lg = d[d["xint"] >= cuts[3]]
+    safe_lg = d[d["xint"] < cuts[3]]
+    int_cost = me.loc[me["interception"] == 1, "epa"].mean()
+    lg_int_cost = d.loc[d["interception"] == 1, "epa"].mean()
+    c = st.columns(4)
+    with c[0]: card("Riskiest 20% of throws", f"{len(risky_me) / max(len(me), 1) * 100:.1f}%",
+                    "share of his throws (league 20%)")
+    with c[1]: card("Value on riskiest throws", f"{risky_me['epa'].mean():+.3f}",
+                    f"EPA per throw, league {risky_lg['epa'].mean():+.3f}",
+                    "good" if risky_me["epa"].mean() > risky_lg["epa"].mean() else "bad")
+    with c[2]: card("Value on all other throws", f"{safe_me['epa'].mean():+.3f}",
+                    f"EPA per throw, league {safe_lg['epa'].mean():+.3f}",
+                    "good" if safe_me["epa"].mean() > safe_lg["epa"].mean() else "bad")
+    with c[3]: card("Cost of each interception", f"{int_cost:.2f}",
+                    f"EPA, league {lg_int_cost:.2f} (closer to 0 = cheaper)",
+                    "good" if int_cost > lg_int_cost else "bad")
+
+    bm = me.assign(b=band(me["xint"])).groupby("b", observed=True).agg(epa=("epa", "mean"), ir=("interception", "mean"), n=("epa", "size"))
+    bl = d.assign(b=band(d["xint"])).groupby("b", observed=True).agg(epa=("epa", "mean"), ir=("interception", "mean"))
+    fig = go.Figure()
+    fig.add_trace(go.Bar(x=bm.index.astype(str), y=bm["epa"], name=f"{qb_name} value (EPA per throw)", marker_color=RED,
+                         customdata=np.stack([bm["ir"] * 100, bm["n"]], axis=1),
+                         hovertemplate="%{x}: %{y:+.3f} EPA, %{customdata[0]:.1f}% INT rate on %{customdata[1]:,.0f} throws<extra></extra>"))
+    fig.add_trace(go.Bar(x=bl.index.astype(str), y=bl["epa"], name="League value", marker_color=GRAY))
+    fig.add_trace(go.Scatter(x=bm.index.astype(str), y=bm["ir"] * 100, name=f"{qb_name} INT rate (%)", yaxis="y2",
+                             mode="lines+markers", line=dict(color=GOLD, width=3)))
+    fig.update_layout(title="Value vs interception rate by throw risk", barmode="group",
+                      xaxis_title="Interception risk group", yaxis_title="EPA per throw (interceptions included)",
+                      yaxis2=dict(title="INT rate (%)", overlaying="y", side="right", showgrid=False))
+    st.plotly_chart(style(fig, 400), width="stretch")
+    st.write("")
+
     # charting check: throw quality from FTN charters (2022+)
     st.subheader("Charting check: were the throws bad? (2022 to 2026)")
     st.caption("FTN charters mark every throw that should have been intercepted (dropped INTs count, tips off a receiver's hands don't). "

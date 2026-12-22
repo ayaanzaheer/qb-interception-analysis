@@ -36,6 +36,22 @@ The charting data answers a question the model can't: are his interceptions bad 
 - **His aggressiveness also creates value.** His EPA per throw ranks 10th of 41 QBs, interceptions included.
 - **Season to season it swings.** His 2024 MVP season was his best (6 interceptions vs 12.4 expected, p = 0.06). This season he is running hot again (14 vs 9.5 expected through Dec 20, p = 0.13). Neither is outside normal luck.
 
+### Risk vs reward
+
+Every throw was split into 5 equal groups by its interception risk. Value is EPA (expected points added), which includes the points lost on interceptions.
+
+| 2018 to 2026 | Josh Allen | League |
+| --- | --- | --- |
+| Share of throws in the riskiest 20% | 20.4% | 20% |
+| EPA per throw, riskiest 20% | +0.314 | +0.280 |
+| EPA per throw, all other throws | +0.161 | +0.087 |
+| EPA lost per interception | -3.17 | -3.63 |
+
+- **His riskiest throws gained more value on average than his other throws, interceptions included,** and slightly more than the league's riskiest throws (24th of 41, so middle of the pack).
+- **His biggest edge is on his routine throws** (+0.161 vs +0.087), not on his gambles.
+- **His interceptions cost less than average,** partly because more of them are arm punts and end of half heaves.
+- This describes what happened on these throws; it does not show what would have happened if he had thrown somewhere else.
+
 ### What about arm punts?
 
 Some interceptions barely hurt the team. On 3rd and 10+ from your own side of the field, a deep incompletion means a punt anyway, so an interception there costs about as much as a punt (an "arm punt"). End of half heaves work the same way.
@@ -135,7 +151,7 @@ Both models predict well calibrated totals: 755.5 expected vs 738 actual interce
 
 [Live here](https://qb-interceptions.streamlit.app/). Pick any QB and season range:
 
-- **Overview:** actual vs expected interceptions, deep vs short throws, the charting check, season trends, and the Bayesian rating
+- **Overview:** actual vs expected interceptions, deep vs short throws, risk vs reward, the charting check, season trends, and the Bayesian rating
 - **Compare QBs:** two QBs side by side on every metric, by season and by throw depth
 - **Throw explorer:** every interception with its model risk, whether charters marked it interception worthy, and the play description, from most surprising to most expected
 - **Situations:** actual vs expected by down, score, pressure, coverage, and time
