@@ -15,7 +15,8 @@ To answer it, I built an interception probability model on every NFL pass from 2
 | Measure | Josh Allen | What it says |
 | --- | --- | --- |
 | Interceptions vs model expectation (2018 to 2026) | 114 vs 114.1 expected | Exactly average for his situations |
-| Throws charters marked "interception worthy" (2022 to 2026) | 4.13% vs 3.45% league, 27th of 32 (p = 0.049) | More bad balls than most starters |
+| Bayesian INT rating (shrinks noisy rankings) | 1.00, 90% interval 0.87 to 1.13 | Average; his true rank could be anywhere in the middle |
+| Throws charters marked "interception worthy" (2022 to 2026) | 4.13% vs 3.45% league, 27th of 32 (p = 0.049) | More bad balls than most starters (borderline, see note on multiple tests) |
 | Same, adjusted for how risky each throw was | 116 vs 107.2 expected, 28th of 32 (p = 0.38) | Leans worse, but within normal variation |
 
 The charting data answers a question the model can't: are his interceptions bad throws, or just bad luck? Defenders caught 50.9% of his interception worthy throws (league 50.4%), so his total is not inflated or hidden by luck. He does throw more interception worthy balls than most QBs, but most of that gap comes from attempting riskier throws; after adjusting for throw risk the difference is no longer statistically significant. See the [charting check](#charting-check-ftn-2022-to-2026) below.
@@ -36,6 +37,19 @@ The charting data answers a question the model can't: are his interceptions bad 
 - **His aggressiveness also creates value.** His EPA per throw ranks 10th of 41 QBs, interceptions included.
 - **Season to season it swings.** His 2024 MVP season was his best (6 interceptions vs 12.4 expected, p = 0.06). This season he is running hot again (14 vs 9.5 expected through Dec 20, p = 0.13). Neither is outside normal luck.
 
+### Robustness check: weather, home field, and opponent defense
+
+The main model only knows the game situation. Buffalo plays more outdoor, cold, and windy games than most teams (Allen: 86% of throws outdoors vs 70% league, average wind 7.7 vs 5.3 mph, 56 vs 63 degrees), and opponents differ in how often they intercept passes. `src/robustness_check.py` refits the model with temperature, wind, outdoors, home or away, and the opponent's interception rate in its other games that season.
+
+| | Main model | With weather, home, opponent |
+| --- | --- | --- |
+| AUC (out of fold, all seasons) | 0.727 | 0.731 |
+| Josh Allen expected INTs | 114.1 | 114.9 |
+| Josh Allen rank | 26th of 41 (p = 0.996) | 26th of 41 (p = 0.93) |
+| Rank correlation across all 41 QBs | | 0.993 |
+
+The answer does not change. Weather and opponent strength barely move anyone's ranking.
+
 ### Risk vs reward
 
 Every throw was split into 5 equal groups by its interception risk. Value is EPA (expected points added), which includes the points lost on interceptions.
@@ -50,7 +64,7 @@ Every throw was split into 5 equal groups by its interception risk. Value is EPA
 - **His riskiest throws gained more value on average than his other throws, interceptions included,** and slightly more than the league's riskiest throws (24th of 41, so middle of the pack).
 - **His biggest edge is on his routine throws** (+0.161 vs +0.087), not on his gambles.
 - **His interceptions cost less than average,** partly because more of them are arm punts and end of half heaves.
-- This describes what happened on these throws; it does not show what would have happened if he had thrown somewhere else.
+- This describes what happened on these throws; it does not show what would have happened if he had thrown somewhere else. Sacks, scrambles, and throwaways are not in the comparison, so it compares throws to throws, not throwing to the alternatives.
 
 ### What about arm punts?
 
@@ -127,6 +141,7 @@ The model only sees the situation, not how open the receiver was or where the ba
 - Source: [nflverse](https://github.com/nflverse/nflverse-data) play by play, participation (pressure and coverage), and Next Gen Stats data (free, public)
 - 164,719 pass attempts from 2018 to 2026 (2026 through Dec 20), regular season and playoffs
 - FTN charting data (2022 to 2026) for interception worthy throws, via nflverse (CC BY SA 4.0)
+- Temperature, wind, roof, and home team from play by play for the robustness check
 - Removed sacks, spikes, and two point tries
 - Cleaned with SQL in DuckDB (`src/build_dataset.py`)
 
@@ -185,6 +200,7 @@ python src/download_data.py
 python src/build_dataset.py
 python src/export_dashboard_data.py   # after running notebook 02
 python src/charting_check.py
+python src/robustness_check.py
 ```
 
 Then run `notebooks/01_explore.ipynb`, `notebooks/02_model.ipynb`, and `notebooks/03_deep_dive.ipynb` in order.
@@ -195,6 +211,10 @@ Then run `notebooks/01_explore.ipynb`, `notebooks/02_model.ipynb`, and `notebook
 - The model measures interceptions given the situation, not decision quality. It cannot tell a bad read from a bad break
 - Tipped passes and receiver drops that become interceptions count the same as bad throws in the model (the charting check separates them, from 2022 on)
 - Interception worthy charting is human judgment and only exists from 2022 on
+- **Several features are partly the QB's own choices** (air yards, where he throws, getting hit when he holds the ball). So "expected" means expected for the throws he chose to make; adjusting for them also adjusts away some of his decision making
+- **Many comparisons were tested** (by season, depth, pressure, coverage, and across 41 QBs). With that many tests, a few results near p = 0.05 will appear by chance, so the borderline ones (like the charting result, p = 0.049) are suggestive, not proven
+- **Rankings of noisy numbers are rough.** A rank like 26th of 41 with p = 0.996 means his true rank could be anywhere in the middle; the Bayesian intervals show the real uncertainty
+- No adjustment for receivers (drops and tips that become interceptions differ by receiving corps); the charting check covers this from 2022 on
 - Pressure and coverage data is not available yet for 2026, so the main model does not use it
 
 ## What I'd add next

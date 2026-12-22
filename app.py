@@ -136,7 +136,7 @@ with tabs[0]:
     with c[2]: card("Expected INTs", f"{m['xints']:.1f}", f"{m['xint_rate']:.2f}% of throws")
     with c[3]: card("INTs over expected", f"{m['ioe']:+.1f}", f"p = {m['p_value']:.3f}",
                     "good" if m["ioe"] < 0 else "bad")
-    with c[4]: card("INT rank", rank_txt, "1 = fewest vs expected")
+    with c[4]: card("INT rank", rank_txt, "1 = fewest vs expected (rough, see Bayesian rating)")
     with c[5]: card("EPA per throw", f"{m['epa']:.3f}", f"rank {epa_rank} of {len(ranked)}" if epa_rank else "")
 
     # plain English verdict
@@ -243,7 +243,7 @@ with tabs[0]:
         lg_rate = chart["int_worthy"].sum() / chart["throws"].sum() * 100
         c = st.columns(4)
         with c[0]: card("INT worthy throws", f"{ch['int_worthy_rate']:.2f}%",
-                        f"league {lg_rate:.2f}%, rank {int(ch['raw_rank'])} of {len(chart)} (p = {ch['raw_p_value']:.3f})",
+                        f"league {lg_rate:.2f}%, rank {int(ch['raw_rank'])} of {len(chart)} (p = {ch['raw_p_value']:.3f}, not risk adjusted)",
                         "good" if ch["int_worthy_rate"] < lg_rate else "bad")
         with c[1]: card("Adjusted for throw risk", f"{ch['worthy_over_expected']:+.1f}",
                         f"{int(ch['int_worthy'])} vs {ch['expected_worthy']:.1f} expected, rank {int(ch['rank'])} (p = {ch['adj_p_value']:.2f})",
@@ -490,6 +490,9 @@ a QB's throws gives his **expected interceptions**. Actual minus expected is **i
 - The model measures interceptions given the situation, not decision quality: it can't tell a bad read from a bad break
 - Tipped passes and drops that become interceptions count the same as bad throws (the charting check on the Overview tab separates them, from 2022 on)
 - An AUC near 0.72 is normal here: much of an interception is unpredictable from public data
+- Air yards, pass location, and QB hits are partly the QB's own choices, so "expected" means expected for the throws he chose to make
+- Many splits are tested on this dashboard, so a few results near p = 0.05 will show up by chance
+- Adding weather, home field, and opponent defense strength barely changes anything (Allen: 114.1 to 114.9 expected, same rank; rank correlation 0.993)
 """)
     with right:
         mt = metrics.copy()
