@@ -8,14 +8,6 @@ To answer it, I built an interception probability model on every NFL pass from 2
 
 **Tech stack:** Python, SQL (DuckDB), pandas, scikit-learn, XGBoost, SHAP, SciPy, Streamlit, Tableau
 
-## What this project can and can't tell you
-
-Read this first. These limits come from the public data, not from the code, and no model can get around them.
-
-1. **It can't see why a throw went wrong.** Public data has no player tracking, so there is no record of how open the receiver was, where the ball was placed, or what the play call was. A bad read, a bad throw, a receiver running the wrong route, and a great play by the defender all look the same. So this project can say how often Allen is intercepted, but not whether it's because of his decisions.
-2. **The "interception worthy" charting is human judgment.** People watching film decide whether each throw should have been intercepted. It's the best public measure of throw quality, but two charters can disagree on the same throw, and it only exists from 2022 on.
-3. **"Expected" is based on the throws he chose to make.** The model knows how deep each throw went, where it went, and whether he got hit. Those are partly his own choices: throwing deep is a decision, and holding the ball too long gets you hit. So "average for his throws" means average given the throws he decided to attempt, not proof that those were good choices.
-
 ## The answer
 
 **About average, leaning slightly worse, and the data cannot say why.** Every check below points the same way, and none of the differences are statistically significant. Two independent measures:
@@ -44,6 +36,14 @@ The charting data answers a question the model can't: are his interceptions bad 
 - **He throws deep more often than most** (14.2% of throws are 20+ air yards vs 11.7% league wide, 5th of 41). On intermediate throws (10 to 19 yards) he is clearly safer than expected (32 vs 37.1).
 - **His aggressiveness also creates value.** His EPA per throw ranks 10th of 41 QBs, interceptions included.
 - **Season to season it swings.** His 2024 MVP season was his best (6 interceptions vs 12.4 expected, p = 0.06). This season he is running hot again (14 vs 9.5 expected through Dec 20, p = 0.13). Neither is outside normal luck.
+
+### What this project can and can't tell you
+
+These limits come from the public data, not from the code, and no model can get around them.
+
+1. **It can't see why a throw went wrong.** Public data has no player tracking, so there is no record of how open the receiver was, where the ball was placed, or what the play call was. A bad read, a bad throw, a receiver running the wrong route, and a great play by the defender all look the same. So this project can say how often Allen is intercepted, but not whether it's because of his decisions.
+2. **The "interception worthy" charting is human judgment.** People watching film decide whether each throw should have been intercepted. It's the best public measure of throw quality, but two charters can disagree on the same throw, and it only exists from 2022 on.
+3. **"Expected" is based on the throws he chose to make.** The model knows how deep each throw went, where it went, and whether he got hit. Those are partly his own choices: throwing deep is a decision, and holding the ball too long gets you hit. So "average for his throws" means average given the throws he decided to attempt, not proof that those were good choices.
 
 ### Robustness check: weather, home field, and opponent defense
 
