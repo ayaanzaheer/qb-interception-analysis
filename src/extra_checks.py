@@ -109,5 +109,14 @@ out = al.join(lg, lsuffix="_allen", rsuffix="_league")
 out.loc["All dropbacks"] = [len(db[db["qb_id"] == ALLEN]), db.loc[db["qb_id"] == ALLEN, "epa"].mean(), 100,
                             len(db), db["epa"].mean(), 100]
 out.round(3).to_csv("results/dropbacks.csv")
+
+# the same dropback summary for every QB with 1,500+ dropbacks (for the dashboard)
+per_qb = db.groupby("qb_id").agg(dropbacks=("epa", "size"), epa=("epa", "mean"),
+                                 sack_rate=("sack", "mean"), scramble_rate=("qb_scramble", "mean"))
+scr = db[db["qb_scramble"] == 1].groupby("qb_id")["epa"].mean().rename("scramble_epa")
+per_qb = per_qb.join(scr)
+per_qb = per_qb[per_qb["dropbacks"] >= 1500]
+per_qb[["sack_rate", "scramble_rate"]] *= 100
+per_qb.round(3).to_csv("results/dropbacks_qb.csv")
 print()
 print(out.round(3).to_string())

@@ -60,13 +60,14 @@ def load():
     holm = pd.read_csv("results/allen_tests_holm.csv")
     drop = pd.read_csv("results/dropbacks.csv", index_col=0)
     sens = pd.read_csv("results/sensitivity.csv")
+    dqb = pd.read_csv("results/dropbacks_qb.csv", index_col=0)
     chart = pd.read_csv("results/charting_qb.csv")
     throws["depth"] = pd.cut(throws["air_yards"], [-99, 0, 9, 19, 29, 99],
                              labels=["Behind LOS", "1 to 9", "10 to 19", "20 to 29", "30+"])
-    return throws, bayes, metrics, cal, shap, chart, stab, holm, drop, sens
+    return throws, bayes, metrics, cal, shap, chart, stab, holm, drop, sens, dqb
 
 
-throws, bayes, metrics, cal, shap, chart, stab, holm, drop, sens = load()
+throws, bayes, metrics, cal, shap, chart, stab, holm, drop, sens, dqb = load()
 
 
 def summarize(d):
@@ -243,15 +244,17 @@ with tabs[0]:
                       xaxis_title="Interception risk group", yaxis_title="EPA per throw (interceptions included)",
                       yaxis2=dict(title="INT rate (%)", overlaying="y", side="right", showgrid=False))
     st.plotly_chart(style(fig, 400), width="stretch")
-    if qb_id == ALLEN_ID:
-        st.caption("Every dropback, 2018 to 2026 (sacks and scrambles included):")
+    if qb_id in dqb.index:
+        q = dqb.loc[qb_id]
+        lg = drop.loc["All dropbacks"]
+        st.caption(f"Every dropback, 2018 to 2026 (sacks and scrambles included), {int(q['dropbacks']):,} dropbacks. All seasons, not affected by filters.")
         c = st.columns(3)
-        with c[0]: card("Value per dropback", f"{drop.loc['All dropbacks', 'mean_allen']:+.3f}",
-                        f"EPA, league {drop.loc['All dropbacks', 'mean_league']:+.3f}", "good")
-        with c[1]: card("Sack rate", f"{drop.loc['Sack', 'share_allen']:.1f}%",
-                        f"league {drop.loc['Sack', 'share_league']:.1f}%", "good")
-        with c[2]: card("Scramble rate", f"{drop.loc['Scramble', 'share_allen']:.1f}%",
-                        f"{drop.loc['Scramble', 'mean_allen']:+.3f} EPA each, league {drop.loc['Scramble', 'mean_league']:+.3f}", "good")
+        with c[0]: card("Value per dropback", f"{q['epa']:+.3f}", f"EPA, league {lg['mean_league']:+.3f}",
+                        "good" if q["epa"] > lg["mean_league"] else "bad")
+        with c[1]: card("Sack rate", f"{q['sack_rate']:.1f}%", f"league {drop.loc['Sack', 'share_league']:.1f}%",
+                        "good" if q["sack_rate"] < drop.loc["Sack", "share_league"] else "bad")
+        with c[2]: card("Scramble rate", f"{q['scramble_rate']:.1f}%",
+                        f"{q['scramble_epa']:+.3f} EPA each, league {drop.loc['Scramble', 'mean_league']:+.3f}")
     st.write("")
 
     # charting check: throw quality from FTN charters (2022+)
