@@ -331,7 +331,7 @@ with tabs[1]:
 with tabs[2]:
     ints = me[me["interception"] == 1].copy()
     st.caption("Each interception with the model's risk for that throw. Low risk INTs (routine throws that still got picked) "
-               "are the closest thing to true bad decisions. High risk INTs were mostly the situation's fault.")
+               "are the ones most worth checking on film. This data can't say whether the cause was the read, the throw, a tip, or the receiver.")
     lg_ints = d[d["interception"] == 1]
     low_cut = 0.015
     c = st.columns(4)
