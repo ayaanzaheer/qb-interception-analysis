@@ -59,13 +59,14 @@ def load():
     stab = pd.read_csv("results/stability.csv")
     holm = pd.read_csv("results/allen_tests_holm.csv")
     drop = pd.read_csv("results/dropbacks.csv", index_col=0)
+    sens = pd.read_csv("results/sensitivity.csv")
     chart = pd.read_csv("results/charting_qb.csv")
     throws["depth"] = pd.cut(throws["air_yards"], [-99, 0, 9, 19, 29, 99],
                              labels=["Behind LOS", "1 to 9", "10 to 19", "20 to 29", "30+"])
-    return throws, bayes, metrics, cal, shap, chart, stab, holm, drop
+    return throws, bayes, metrics, cal, shap, chart, stab, holm, drop, sens
 
 
-throws, bayes, metrics, cal, shap, chart, stab, holm, drop = load()
+throws, bayes, metrics, cal, shap, chart, stab, holm, drop, sens = load()
 
 
 def summarize(d):
@@ -539,6 +540,12 @@ a QB's throws gives his **expected interceptions**. Actual minus expected is **i
         st.dataframe(stt, hide_index=True, width="stretch")
         st.caption("INTs over expected barely repeats from season to season, so single seasons are mostly luck. "
                    "How risky a QB's throws are does repeat.")
+
+        st.markdown("#### Does the answer depend on modeling choices? (Josh Allen)")
+        sn = sens[["check", "allen_expected", "ints_over_expected", "p_value"]].round(2)
+        sn.columns = ["Check", "Expected INTs (actual 114)", "Over expected", "p-value"]
+        st.dataframe(sn, hide_index=True, width="stretch")
+        st.caption("Compared only with starters he looks slightly worse (+4.6), but no version is close to significant.")
 
         st.markdown("#### Josh Allen tests after a Holm correction")
         ht = holm[["test", "p_value", "holm_p"]].round(3)

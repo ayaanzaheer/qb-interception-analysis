@@ -1,0 +1,5 @@
+check,allen_expected,allen_actual,ints_over_expected,p_value
+Main model,114.056,114.0,-0.056,0.996
+Allen left out of the baseline,113.467,114.0,0.533,0.96
+Baseline from starters only (200+ throws that season),109.392,114.0,4.608,0.66
+Season added to the model,113.671,114.0,0.329,0.975

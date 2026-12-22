@@ -18,7 +18,7 @@ Read this first. These limits come from the public data, not from the code, and 
 
 ## The answer
 
-**About average, leaning slightly worse, and the data cannot say why.** Two independent measures:
+**About average, leaning slightly worse, and the data cannot say why.** Every check below points the same way, and none of the differences are statistically significant. Two independent measures:
 
 | Measure | Josh Allen | What it says |
 | --- | --- | --- |
@@ -57,6 +57,22 @@ The main model only knows the game situation. Buffalo plays more outdoor, cold, 
 | Rank correlation across all 41 QBs | | 0.993 |
 
 The answer does not change. Weather and opponent strength barely move anyone's ranking.
+
+### Sensitivity checks: do modeling choices change the answer?
+
+`src/sensitivity_checks.py` reruns the key number with different choices:
+
+| Check | Allen expected INTs (actual: 114) | Over expected | p-value |
+| --- | --- | --- | --- |
+| Main model | 114.1 | -0.1 | 1.00 |
+| Allen left out of his own baseline | 113.5 | +0.5 | 0.96 |
+| Season added to the model (league trends) | 113.7 | +0.3 | 0.98 |
+| Baseline built only from starters (200+ throws that season) | 109.4 | +4.6 | 0.66 |
+| Resampling whole games instead of single throws (5,000 bootstrap samples) | 90% interval -16.7 to +16.6 | -0.1 | 1.00 |
+
+- **Compared only with starters, Allen looks slightly worse** (about 5 more INTs than expected over 9 seasons), because backups throw riskier passes than their situations suggest. Still well within normal variation.
+- **The model is accurate across throw depths** (within 1.2% of actual at every depth) **and seasons** (within 5.4% every season), so the deep vs short splits and early seasons are not distorted.
+- **Throws in the same game share a defense, weather, and score,** so I resampled whole games. The uncertainty is about the same as the simple test, so the p-values hold up.
 
 ### Is beating your expected INTs a real skill?
 
@@ -239,6 +255,7 @@ python src/export_dashboard_data.py   # after running notebook 02
 python src/charting_check.py
 python src/robustness_check.py
 python src/extra_checks.py
+python src/sensitivity_checks.py
 ```
 
 Then run `notebooks/01_explore.ipynb`, `notebooks/02_model.ipynb`, and `notebooks/03_deep_dive.ipynb` in order.
