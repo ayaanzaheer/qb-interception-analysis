@@ -120,8 +120,11 @@ else:
 
 # leaderboard
 st.subheader("Leaderboard")
-board = ranked[["rank", "qb", "team", "throws", "ints", "xints", "int_over_exp", "ioe_per_100", "epa_per_throw", "p_value"]]
-st.dataframe(board.round(3), hide_index=True, width="stretch")
+board = ranked[["rank", "qb", "team", "throws", "ints", "xints", "int_over_exp", "ioe_per_100", "epa_per_throw", "p_value"]].copy()
+board = board.round({"xints": 1, "int_over_exp": 1, "ioe_per_100": 2, "epa_per_throw": 3, "p_value": 3})
+board.columns = ["Rank", "QB", "Team", "Throws", "INTs", "Expected INTs", "INTs over expected",
+                 "Over expected per 100 throws", "EPA per throw", "p-value"]
+st.dataframe(board, hide_index=True, width="stretch")
 
 st.caption("Data: nflverse play by play, 2018 to 2026. Sacks, spikes, and two point tries excluded. "
            "The model cannot see coverage, tipped balls, or drops.")
