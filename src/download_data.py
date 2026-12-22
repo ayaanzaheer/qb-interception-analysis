@@ -29,4 +29,12 @@ names = f"{out_dir}/players.parquet"
 if not os.path.exists(names):
     urllib.request.urlretrieve("https://github.com/nflverse/nflverse-data/releases/download/players/players.parquet", names)
 
+# FTN charting (2022 to 2026): human charters mark throws that should have been intercepted
+ftn = "https://github.com/nflverse/nflverse-data/releases/download/ftn_charting/ftn_charting_{}.parquet"
+for y in range(2022, 2027):
+    path = f"{out_dir}/ftn_{y}.parquet"
+    if not os.path.exists(path):
+        print("downloading FTN charting", y)
+        urllib.request.urlretrieve(ftn.format(y), path)
+
 print("done")

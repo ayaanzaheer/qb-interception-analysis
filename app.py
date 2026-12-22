@@ -56,12 +56,13 @@ def load():
     metrics = pd.read_csv("results/model_metrics.csv")
     cal = pd.read_csv("results/calibration.csv")
     shap = pd.read_csv("results/shap_importance.csv")
+    chart = pd.read_csv("results/charting_qb.csv")
     throws["depth"] = pd.cut(throws["air_yards"], [-99, 0, 9, 19, 29, 99],
                              labels=["Behind LOS", "1 to 9", "10 to 19", "20 to 29", "30+"])
-    return throws, bayes, metrics, cal, shap
+    return throws, bayes, metrics, cal, shap, chart
 
 
-throws, bayes, metrics, cal, shap = load()
+throws, bayes, metrics, cal, shap, chart = load()
 
 
 def summarize(d):
@@ -145,8 +146,9 @@ with tabs[0]:
                    f"would on the same throws. That gap is statistically significant (p = {m['p_value']:.3f}).")
     else:
         verdict = (f"<b>{qb_name}</b> threw {int(m['ints'])} interceptions vs {m['xints']:.1f} expected. "
-                   f"The gap is within normal luck (p = {m['p_value']:.3f}), so his interceptions are "
-                   f"about what an average QB would throw on the same throws.")
+                   f"The gap is within normal luck (p = {m['p_value']:.3f}), so his interception total is "
+                   f"about what an average QB would throw in the same situations. The model can't judge throw quality; "
+                   f"see the charting check below.")
     st.markdown(f'<div class="verdict">{verdict}</div>', unsafe_allow_html=True)
 
     # where the INTs come from: deep throws vs everything else
@@ -185,6 +187,27 @@ with tabs[0]:
         fig.add_trace(go.Scatter(x=lg["season"], y=lg["int_rate"], name="League", mode="lines", line=dict(color=GRAY)))
         fig.update_layout(title="INT rate by season (%)")
         st.plotly_chart(style(fig), width="stretch")
+
+    # charting check: throw quality from FTN charters (2022+)
+    st.subheader("Charting check: were the throws bad? (2022 to 2026)")
+    st.caption("FTN charters mark every throw that should have been intercepted (dropped INTs count, tips off a receiver's hands don't). "
+               "Adjusted = compared with what's expected for throws that risky. 32 QBs with 1,000+ charted throws. All seasons, not affected by filters.")
+    ch = chart[chart["qb_id"] == qb_id]
+    if len(ch):
+        ch = ch.iloc[0]
+        lg_rate = chart["int_worthy"].sum() / chart["throws"].sum() * 100
+        c = st.columns(4)
+        with c[0]: card("INT worthy throws", f"{ch['int_worthy_rate']:.2f}%",
+                        f"league {lg_rate:.2f}%, rank {int(ch['raw_rank'])} of {len(chart)} (p = {ch['raw_p_value']:.3f})",
+                        "good" if ch["int_worthy_rate"] < lg_rate else "bad")
+        with c[1]: card("Adjusted for throw risk", f"{ch['worthy_over_expected']:+.1f}",
+                        f"{int(ch['int_worthy'])} vs {ch['expected_worthy']:.1f} expected, rank {int(ch['rank'])} (p = {ch['adj_p_value']:.2f})",
+                        "good" if ch["worthy_over_expected"] < 0 else "bad")
+        with c[2]: card("Bad throws picked off", f"{ch['worthy_caught_pct']:.0f}%", "share of INT worthy throws that became INTs")
+        with c[3]: card("INTs vs expected (2022+)", f"{int(ch['ints'])} vs {ch['xints']:.1f}", "same seasons, from the model")
+    else:
+        st.info("Fewer than 1,000 charted throws since 2022, so no charting check.")
+    st.write("")
 
     # bayesian rating
     st.subheader("Bayesian INT rating")
@@ -269,6 +292,7 @@ with tabs[2]:
         "Air yards": ints["air_yards"].astype(int), "Location": ints["pass_location"],
         "Pressured": ints["was_pressure"].map({True: "Yes", False: "No"}).fillna("n/a"),
         "INT risk": (ints["xint"] * 100).round(1).astype(str) + "%",
+        "Charted INT worthy": ints["int_worthy"].map({True: "Yes", False: "No (tip, drop, or great play)"}).fillna("n/a (before 2022)"),
         "Play": ints["play_desc"]})
     st.dataframe(show, hide_index=True, width="stretch", height=460)
 
@@ -379,6 +403,14 @@ with tabs[5]:
                       xaxis_title="INT multiplier vs expected (left = safer)")
     st.plotly_chart(style(fig, 620), width="stretch")
 
+    st.subheader("Charting check leaderboard (2022 to 2026)")
+    cb = chart[["rank", "qb", "throws", "int_worthy", "int_worthy_rate", "expected_worthy", "worthy_over_expected", "adj_p_value", "worthy_caught_pct"]].copy()
+    cb = cb.round({"int_worthy_rate": 2, "expected_worthy": 1, "worthy_over_expected": 1, "adj_p_value": 3, "worthy_caught_pct": 1})
+    cb.columns = ["Rank", "QB", "Charted throws", "INT worthy", "INT worthy %", "Expected (risk adjusted)",
+                  "Over expected", "p-value", "% picked off"]
+    st.dataframe(cb, hide_index=True, width="stretch")
+
+    st.subheader("Expected interceptions leaderboard")
     board = r[["rank", "qb", "team", "throws", "ints", "xints", "ioe", "ioe_per_100", "epa", "p_value"]].copy()
     board = board.round({"xints": 1, "ioe": 1, "ioe_per_100": 2, "epa": 3, "p_value": 3})
     board.columns = ["Rank", "QB", "Team", "Throws", "INTs", "Expected INTs", "INTs over expected",
@@ -410,7 +442,8 @@ a QB's throws gives his **expected interceptions**. Actual minus expected is **i
 
 #### Limitations
 - No player tracking: the model can't see receiver separation or ball placement
-- Tipped passes and drops that become interceptions count the same as bad decisions
+- The model measures interceptions given the situation, not decision quality: it can't tell a bad read from a bad break
+- Tipped passes and drops that become interceptions count the same as bad throws (the charting check on the Overview tab separates them, from 2022 on)
 - An AUC near 0.72 is normal here: much of an interception is unpredictable from public data
 """)
     with right:
