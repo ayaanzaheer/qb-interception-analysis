@@ -149,6 +149,22 @@ with tabs[0]:
                    f"about what an average QB would throw on the same throws.")
     st.markdown(f'<div class="verdict">{verdict}</div>', unsafe_allow_html=True)
 
+    # where the INTs come from: deep throws vs everything else
+    deep = me[me["air_yards"] >= 20]
+    short = me[me["air_yards"] < 20]
+    md, ms = summarize(deep), summarize(short)
+    share = len(deep) / len(me) * 100 if len(me) else 0
+    lg_share = (d["air_yards"] >= 20).mean() * 100
+    c = st.columns(3)
+    with c[0]: card("Deep throw share (20+ air yards)", f"{share:.1f}%", f"league {lg_share:.1f}%")
+    with c[1]: card("Deep throws: INTs over expected", f"{md['ioe']:+.1f}",
+                    f"{int(md['ints'])} vs {md['xints']:.1f} expected (p = {md['p_value']:.2f})",
+                    "good" if md["ioe"] < 0 else "bad")
+    with c[2]: card("Under 20 yards: INTs over expected", f"{ms['ioe']:+.1f}",
+                    f"{int(ms['ints'])} vs {ms['xints']:.1f} expected (p = {ms['p_value']:.2f})",
+                    "good" if ms["ioe"] < 0 else "bad")
+    st.write("")
+
     left, right = st.columns(2)
     s = me.groupby("season").apply(summarize, include_groups=False).reset_index()
     lg = d.groupby("season").apply(summarize, include_groups=False).reset_index()
