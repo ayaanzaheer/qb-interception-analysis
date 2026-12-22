@@ -125,7 +125,7 @@ images/              charts used in this README
 ## Run it yourself
 
 ```
-pip install -r requirements.txt
+pip install -r requirements.txt jupyter
 python src/download_data.py
 python src/build_dataset.py
 ```
