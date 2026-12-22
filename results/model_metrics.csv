@@ -1,0 +1,4 @@
+model,auc,brier,expected_ints,actual_ints
+Baseline (league rate),0.5,0.022,748.398,738
+Logistic regression,0.7121,0.0217,755.2539,738
+XGBoost,0.7159,0.0217,755.4615,738

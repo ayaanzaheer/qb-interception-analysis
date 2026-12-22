@@ -1,130 +1,423 @@
-# Streamlit dashboard: interceptions over expected for any QB
-import pandas as pd
+# QB Interceptions Over Expected: Streamlit dashboard
+# data comes from results/ (made by the notebooks and src/export_dashboard_data.py)
 import numpy as np
-import altair as alt
+import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 from scipy import stats
 
-st.set_page_config(page_title="QB Interceptions Over Expected", layout="wide")
+st.set_page_config(page_title="QB Interceptions Over Expected", page_icon="🏈", layout="wide")
 
-# load the summary tables made in notebooks/02_model.ipynb
-season = pd.read_csv("results/qb_season.csv")
-depth = pd.read_csv("results/qb_depth.csv")
+# colors used in every chart
+RED = "#E8483B"
+BLUE = "#4C8DF6"
+GRAY = "#7A869A"
+GOLD = "#F2B134"
+ALLEN_ID = "00-0034857"
 
-st.title("Is Josh Allen's Interception Problem Real?")
-st.write("Expected interceptions come from a model trained on every NFL pass since 2018. "
-         "It predicts how often an average QB gets intercepted on the same kind of throw "
-         "(air yards, pressure, down, distance, score, time). "
-         "Below zero means fewer INTs than expected.")
+# ---------- styling ----------
+st.markdown("""
+<style>
+.block-container {padding-top: 2rem; max-width: 1350px;}
+h1, h2, h3 {letter-spacing: -0.01em;}
+.card {background: #131D33; border: 1px solid #22304F; border-radius: 12px; padding: 14px 18px; min-height: 128px;}
+.card .label {color: #8C98B3; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em;}
+.card .value {font-size: 1.9rem; font-weight: 700; margin-top: 2px;}
+.card .sub {color: #8C98B3; font-size: 0.85rem; margin-top: 2px;}
+.good {color: #4CC38A;} .bad {color: #E8483B;} .neutral {color: #E6EAF2;}
+.verdict {background: #131D33; border-left: 4px solid #E8483B; border-radius: 8px; padding: 14px 18px; margin: 8px 0 4px 0; font-size: 1.05rem;}
+.subtitle {color: #8C98B3; font-size: 1rem; margin-top: -10px;}
+</style>
+""", unsafe_allow_html=True)
 
-# sidebar filters
-st.sidebar.header("Filters")
+
+def card(label, value, sub="", tone="neutral"):
+    # one stat card
+    st.markdown(f'<div class="card"><div class="label">{label}</div>'
+                f'<div class="value {tone}">{value}</div><div class="sub">{sub}</div></div>',
+                unsafe_allow_html=True)
+
+
+def style(fig, height=380):
+    # shared chart look
+    fig.update_layout(template="plotly_dark", height=height, paper_bgcolor="rgba(0,0,0,0)",
+                      plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=10, r=10, t=45, b=10),
+                      font=dict(size=13), legend=dict(orientation="h", y=-0.15, x=0))
+    fig.update_xaxes(gridcolor="#1E2A44")
+    fig.update_yaxes(gridcolor="#1E2A44")
+    return fig
+
+
+# ---------- data ----------
+@st.cache_data
+def load():
+    throws = pd.read_parquet("results/throws.parquet")
+    bayes = pd.read_csv("results/qb_bayes.csv")
+    metrics = pd.read_csv("results/model_metrics.csv")
+    cal = pd.read_csv("results/calibration.csv")
+    shap = pd.read_csv("results/shap_importance.csv")
+    throws["depth"] = pd.cut(throws["air_yards"], [-99, 0, 9, 19, 29, 99],
+                             labels=["Behind LOS", "1 to 9", "10 to 19", "20 to 29", "30+"])
+    return throws, bayes, metrics, cal, shap
+
+
+throws, bayes, metrics, cal, shap = load()
+
+
+def summarize(d):
+    # totals and rates for a set of throws
+    n = len(d)
+    ints = d["interception"].sum()
+    xints = d["xint"].sum()
+    var = (d["xint"] * (1 - d["xint"])).sum()
+    ioe = ints - xints
+    p = 2 * stats.norm.sf(abs(ioe / np.sqrt(var))) if var > 0 else np.nan
+    return pd.Series({"throws": n, "ints": ints, "xints": xints, "ioe": ioe,
+                      "ioe_per_100": ioe / n * 100 if n else np.nan, "p_value": p,
+                      "int_rate": ints / n * 100 if n else np.nan,
+                      "xint_rate": xints / n * 100 if n else np.nan,
+                      "epa": d["epa"].mean(), "adot": d["air_yards"].mean()})
+
+
+def per_qb(d):
+    out = d.groupby("qb_id").apply(summarize, include_groups=False)
+    names = d.groupby("qb_id").agg(qb=("qb", "last"), team=("team", "last"))
+    return names.join(out)
+
+
+# ---------- sidebar ----------
+st.sidebar.markdown("### Filters")
+qb_list = throws.groupby(["qb_id", "qb"]).size().reset_index(name="n").sort_values("n", ascending=False)
+qb_list = qb_list[qb_list["n"] >= 100]
+labels = qb_list["qb"].tolist()
+default = labels.index("Josh Allen") if "Josh Allen" in labels else 0
+qb_name = st.sidebar.selectbox("Quarterback", labels, index=default)
+qb_id = qb_list[qb_list["qb"] == qb_name]["qb_id"].iloc[0]
+
 years = st.sidebar.slider("Seasons", 2018, 2026, (2018, 2026))
-min_throws = st.sidebar.slider("Min throws (for rankings)", 200, 3000, 1500, step=100)
+min_throws = st.sidebar.slider("Min throws for rankings", 300, 3000, 1500, step=100)
+skip_low = st.sidebar.checkbox("Leave out arm punts and end of half heaves", value=False,
+                               help="Arm punt: 3rd and 10+ on your own side, thrown 20+ yards. "
+                                    "Heave: 10 seconds or less left in the half, thrown 25+ yards.")
+st.sidebar.markdown("---")
+st.sidebar.caption("Data: nflverse play by play, 2018 to 2026 (through Dec 20, 2026). "
+                   "Sacks, spikes, and two point tries excluded.")
 
-skip_low_cost = st.sidebar.checkbox("Leave out arm punts and end of half heaves", value=False,
-    help="Arm punt: 3rd and 10+ on your own side, thrown 20+ yards. Heave: 10 seconds or less left in the half, thrown 25+ yards. "
-         "INTs on these cost about as much as a punt.")
+# apply filters
+d = throws[throws["season"].between(*years)]
+if skip_low:
+    d = d[~d["low_cost"]]
+league = summarize(d)
+qbs = per_qb(d)
+ranked = qbs[qbs["throws"] >= min_throws].sort_values("ioe_per_100").copy()
+ranked["rank"] = range(1, len(ranked) + 1)
+me = d[d["qb_id"] == qb_id]
+m = summarize(me)
 
-s = season[(season["season"] >= years[0]) & (season["season"] <= years[1])].copy()
-if skip_low_cost:
-    # subtract the low cost throws from each total
-    for col in ["throws", "ints", "xints", "var"]:
-        s[col] = s[col] - s["lc_" + col]
+# ---------- header ----------
+st.title("Is Josh Allen's Interception Problem Real?")
+st.markdown(f'<div class="subtitle">An expected interceptions model on {len(throws):,} NFL passes. '
+            'Every throw gets the probability an average QB would be intercepted on it, '
+            'given depth, pressure, down, distance, score, and time.</div>', unsafe_allow_html=True)
+st.write("")
 
-# one row per QB for the chosen seasons
-qb = s.groupby("qb_id").agg(
-    qb=("qb", "last"), team=("team", "last"), throws=("throws", "sum"),
-    ints=("ints", "sum"), xints=("xints", "sum"), var=("var", "sum"),
-    epa_sum=("epa_sum", "sum")).reset_index()
-qb["int_over_exp"] = qb["ints"] - qb["xints"]
-qb["ioe_per_100"] = qb["int_over_exp"] / qb["throws"] * 100
-qb["epa_per_throw"] = qb["epa_sum"] / qb["throws"]
-qb["p_value"] = 2 * stats.norm.sf(abs(qb["int_over_exp"] / np.sqrt(qb["var"])))
-ranked = qb[qb["throws"] >= min_throws].sort_values("ioe_per_100").reset_index(drop=True)
-ranked["rank"] = ranked.index + 1
+tabs = st.tabs(["Overview", "Compare QBs", "Throw explorer", "Situations", "Risk map", "Leaderboard", "How the model works"])
 
-# QB picker (Josh Allen first)
-names = qb.sort_values("throws", ascending=False)
-labels = names["qb"] + " (" + names["team"] + ")"
-default = int(np.where(names["qb_id"] == "00-0034857")[0][0]) if (names["qb_id"] == "00-0034857").any() else 0
-pick = st.selectbox("Quarterback", labels.tolist(), index=default)
-pick_id = names.iloc[labels.tolist().index(pick)]["qb_id"]
-row = qb[qb["qb_id"] == pick_id].iloc[0]
+# ---------- 1. overview ----------
+with tabs[0]:
+    in_rank = qb_id in ranked.index
+    rank_txt = f"{int(ranked.loc[qb_id, 'rank'])} of {len(ranked)}" if in_rank else "Below min throws"
+    epa_rank = int(ranked["epa"].rank(ascending=False)[qb_id]) if in_rank else None
 
-# headline numbers
-c1, c2, c3, c4, c5 = st.columns(5)
-c1.metric("Throws", f"{int(row['throws']):,}")
-c2.metric("Interceptions", int(row["ints"]))
-c3.metric("Expected INTs", f"{row['xints']:.1f}")
-c4.metric("INTs over expected", f"{row['int_over_exp']:+.1f}")
-in_rank = ranked["qb_id"] == pick_id
-c5.metric("Rank (1 = safest)", f"{int(ranked.loc[in_rank, 'rank'].iloc[0])} of {len(ranked)}" if in_rank.any() else "n/a")
+    c = st.columns(6)
+    with c[0]: card("Throws", f"{int(m['throws']):,}", f"{years[0]} to {years[1]}")
+    with c[1]: card("Interceptions", f"{int(m['ints'])}", f"{m['int_rate']:.2f}% of throws")
+    with c[2]: card("Expected INTs", f"{m['xints']:.1f}", f"{m['xint_rate']:.2f}% of throws")
+    with c[3]: card("INTs over expected", f"{m['ioe']:+.1f}", f"p = {m['p_value']:.3f}",
+                    "good" if m["ioe"] < 0 else "bad")
+    with c[4]: card("INT rank", rank_txt, "1 = fewest vs expected")
+    with c[5]: card("EPA per throw", f"{m['epa']:.3f}", f"rank {epa_rank} of {len(ranked)}" if epa_rank else "")
 
-if row["p_value"] < 0.05:
-    st.write(f"The gap is statistically significant (p = {row['p_value']:.3f}).")
-else:
-    st.write(f"The gap is within normal luck (p = {row["p_value"]:.3f}), so it is not statistically significant.")
+    # plain English verdict
+    if m["p_value"] < 0.05:
+        word = "fewer" if m["ioe"] < 0 else "more"
+        verdict = (f"<b>{qb_name}</b> threw <b>{abs(m['ioe']):.1f} {word}</b> interceptions than an average QB "
+                   f"would on the same throws. That gap is statistically significant (p = {m['p_value']:.3f}).")
+    else:
+        verdict = (f"<b>{qb_name}</b> threw {int(m['ints'])} interceptions vs {m['xints']:.1f} expected. "
+                   f"The gap is within normal luck (p = {m['p_value']:.3f}), so his interceptions are "
+                   f"about what an average QB would throw on the same throws.")
+    st.markdown(f'<div class="verdict">{verdict}</div>', unsafe_allow_html=True)
 
-left, right = st.columns(2)
+    left, right = st.columns(2)
+    s = me.groupby("season").apply(summarize, include_groups=False).reset_index()
+    lg = d.groupby("season").apply(summarize, include_groups=False).reset_index()
 
-# by season
-by_season = s[s["qb_id"] == pick_id].copy()
-by_season["int_over_exp"] = by_season["ints"] - by_season["xints"]
-with left:
-    st.subheader("INTs over expected by season")
-    chart = alt.Chart(by_season).mark_bar().encode(
-        x=alt.X("season:O", title="Season"),
-        y=alt.Y("int_over_exp:Q", title="INTs over expected"),
-        color=alt.condition(alt.datum.int_over_exp > 0, alt.value("#c0392b"), alt.value("#2e86c1")),
-        tooltip=["season", "throws", "ints", alt.Tooltip("xints:Q", format=".1f")])
-    st.altair_chart(chart, width="stretch")
+    with left:
+        fig = go.Figure(go.Bar(x=s["season"], y=s["ioe"],
+                               marker_color=[RED if v > 0 else BLUE for v in s["ioe"]],
+                               customdata=np.stack([s["ints"], s["xints"]], axis=1),
+                               hovertemplate="%{x}: %{customdata[0]:.0f} INTs vs %{customdata[1]:.1f} expected<extra></extra>"))
+        fig.add_hline(y=0, line_color=GRAY)
+        fig.update_layout(title="INTs over expected by season (red = more than expected)")
+        st.plotly_chart(style(fig), width="stretch")
 
-# by throw depth
-d = depth[(depth["qb_id"] == pick_id) & (depth["season"].between(*years))]
-d = d.groupby("depth", sort=False).agg(throws=("throws", "sum"), ints=("ints", "sum"), xints=("xints", "sum")).reset_index()
-d["int_over_exp"] = d["ints"] - d["xints"]
-with right:
-    st.subheader("By throw depth")
-    st.dataframe(d.rename(columns={"depth": "Depth", "throws": "Throws", "ints": "INTs",
-                                   "xints": "Expected", "int_over_exp": "Over expected"}).round(1),
-                 hide_index=True, width="stretch")
+    with right:
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=s["season"], y=s["int_rate"], name=f"{qb_name} actual", mode="lines+markers", line=dict(color=RED, width=3)))
+        fig.add_trace(go.Scatter(x=s["season"], y=s["xint_rate"], name=f"{qb_name} expected", mode="lines+markers", line=dict(color=GOLD, dash="dash")))
+        fig.add_trace(go.Scatter(x=lg["season"], y=lg["int_rate"], name="League", mode="lines", line=dict(color=GRAY)))
+        fig.update_layout(title="INT rate by season (%)")
+        st.plotly_chart(style(fig), width="stretch")
 
-# risk vs reward
-st.subheader("Risk vs reward")
-st.caption(f"QBs with at least {min_throws} throws. Left = fewer INTs than expected, up = more value per throw (EPA).")
-ranked["selected"] = ranked["qb_id"] == pick_id
-scatter = alt.Chart(ranked).mark_circle().encode(
-    x=alt.X("ioe_per_100:Q", title="INTs over expected per 100 throws"),
-    y=alt.Y("epa_per_throw:Q", title="EPA per throw", scale=alt.Scale(zero=False)),
-    size=alt.condition(alt.datum.selected, alt.value(250), alt.value(70)),
-    color=alt.condition(alt.datum.selected, alt.value("#00338d"), alt.value("#999999")),
-    tooltip=["qb", "team", "throws", "ints", alt.Tooltip("xints:Q", format=".1f"),
-             alt.Tooltip("epa_per_throw:Q", format=".3f")])
-st.altair_chart(scatter, width="stretch")
+    # bayesian rating
+    st.subheader("Bayesian INT rating")
+    st.caption("True INT multiplier vs expected, with a 90% interval. 1.00 = exactly as expected. "
+               "Small samples are pulled toward 1.00 so luck can't top the chart. Uses 2018 to 2026, all throws.")
+    b = bayes[bayes["qb_id"] == qb_id]
+    if len(b):
+        b = b.iloc[0]
+        c = st.columns(4)
+        with c[0]: card("INT multiplier", f"{b['multiplier']:.2f}", "below 1 = safer than average",
+                        "good" if b["high_90"] < 1 else ("bad" if b["low_90"] > 1 else "neutral"))
+        with c[1]: card("90% interval", f"{b['low_90']:.2f} to {b['high_90']:.2f}")
+        with c[2]: card("Chance better than average", f"{b['prob_better_than_avg'] * 100:.0f}%")
+        with c[3]: card("Bayesian rank", f"{int(b['rank'])} of {len(bayes)}", "QBs with 300+ throws")
+    else:
+        st.info("Fewer than 300 throws since 2018, so no Bayesian rating.")
 
-# bayesian rating (2018 to 2026, all QBs with 300+ throws, from notebooks/03_deep_dive.ipynb)
-bayes = pd.read_csv("results/qb_bayes.csv")
-st.subheader("Bayesian INT rating (2018 to 2026)")
-st.caption("INT multiplier vs expected: 1.00 = exactly as expected, 0.80 = 20% fewer INTs. "
-           "Small samples are pulled toward 1.00 so luck can't top the chart. Ignores the season filter.")
-if (bayes["qb_id"] == pick_id).any():
-    b = bayes[bayes["qb_id"] == pick_id].iloc[0]
-    b1, b2, b3 = st.columns(3)
-    b1.metric("INT multiplier", f"{b['multiplier']:.2f}", help="90% range: "
-              f"{b['low_90']:.2f} to {b['high_90']:.2f}")
-    b2.metric("90% range", f"{b['low_90']:.2f} to {b['high_90']:.2f}")
-    b3.metric("Chance better than average", f"{b['prob_better_than_avg'] * 100:.0f}%")
-else:
-    st.write("Fewer than 300 throws since 2018, so no rating.")
+# ---------- 2. compare ----------
+with tabs[1]:
+    others = [x for x in labels if x != qb_name]
+    pick2 = st.selectbox("Compare with", others, index=others.index("Patrick Mahomes") if "Patrick Mahomes" in others else 0)
+    id2 = qb_list[qb_list["qb"] == pick2]["qb_id"].iloc[0]
+    m2 = summarize(d[d["qb_id"] == id2])
 
-# leaderboard
-st.subheader("Leaderboard")
-board = ranked[["rank", "qb", "team", "throws", "ints", "xints", "int_over_exp", "ioe_per_100", "epa_per_throw", "p_value"]].copy()
-board = board.round({"xints": 1, "int_over_exp": 1, "ioe_per_100": 2, "epa_per_throw": 3, "p_value": 3})
-board.columns = ["Rank", "QB", "Team", "Throws", "INTs", "Expected INTs", "INTs over expected",
-                 "Over expected per 100 throws", "EPA per throw", "p-value"]
-st.dataframe(board, hide_index=True, width="stretch")
+    rows = [("Throws", "throws", "{:,.0f}"), ("Interceptions", "ints", "{:.0f}"), ("Expected INTs", "xints", "{:.1f}"),
+            ("INTs over expected", "ioe", "{:+.1f}"), ("Over expected per 100 throws", "ioe_per_100", "{:+.2f}"),
+            ("INT rate (%)", "int_rate", "{:.2f}"), ("Expected INT rate (%)", "xint_rate", "{:.2f}"),
+            ("EPA per throw", "epa", "{:.3f}"), ("Avg air yards", "adot", "{:.2f}"), ("p-value", "p_value", "{:.3f}")]
+    table = pd.DataFrame({"Metric": [r[0] for r in rows],
+                          qb_name: [r[2].format(m[r[1]]) for r in rows],
+                          pick2: [r[2].format(m2[r[1]]) for r in rows],
+                          "League": [r[2].format(league[r[1]]) if r[1] not in ("throws", "ints", "xints", "ioe", "p_value") else "" for r in rows]})
+    left, right = st.columns([1, 1.3])
+    with left:
+        st.dataframe(table, hide_index=True, width="stretch", height=390)
+    with right:
+        fig = go.Figure()
+        for name, qid, color in [(qb_name, qb_id, RED), (pick2, id2, BLUE)]:
+            s = d[d["qb_id"] == qid].groupby("season").apply(summarize, include_groups=False).reset_index()
+            fig.add_trace(go.Scatter(x=s["season"], y=s["ioe_per_100"], name=name, mode="lines+markers", line=dict(color=color, width=3)))
+        fig.add_hline(y=0, line_color=GRAY)
+        fig.update_layout(title="INTs over expected per 100 throws, by season")
+        st.plotly_chart(style(fig, 390), width="stretch")
 
-st.caption("Data: nflverse play by play, 2018 to 2026. Sacks, spikes, and two point tries excluded. "
-           "The model cannot see coverage, tipped balls, or drops.")
+    # by depth
+    fig = go.Figure()
+    for name, qid, color in [(qb_name, qb_id, RED), (pick2, id2, BLUE)]:
+        dd = d[d["qb_id"] == qid].groupby("depth", observed=True).apply(summarize, include_groups=False).reset_index()
+        fig.add_trace(go.Bar(x=dd["depth"].astype(str), y=dd["ioe_per_100"], name=name, marker_color=color))
+    fig.add_hline(y=0, line_color=GRAY)
+    fig.update_layout(title="INTs over expected per 100 throws, by throw depth (air yards)", barmode="group")
+    st.plotly_chart(style(fig), width="stretch")
+
+# ---------- 3. throw explorer ----------
+with tabs[2]:
+    ints = me[me["interception"] == 1].copy()
+    st.caption("Each interception with the model's risk for that throw. Low risk INTs (routine throws that still got picked) "
+               "are the closest thing to true bad decisions. High risk INTs were mostly the situation's fault.")
+    lg_ints = d[d["interception"] == 1]
+    low_cut = 0.015
+    c = st.columns(4)
+    with c[0]: card("Interceptions", f"{len(ints)}")
+    with c[1]: card("Low risk INTs", f"{(ints['xint'] < low_cut).mean() * 100:.0f}%",
+                    f"league {(lg_ints['xint'] < low_cut).mean() * 100:.0f}% (risk under 1.5%)")
+    with c[2]: card("Arm punts and heaves", f"{ints['low_cost'].mean() * 100:.0f}%", f"league {lg_ints['low_cost'].mean() * 100:.0f}%")
+    with c[3]: card("Avg risk on his INTs", f"{ints['xint'].mean() * 100:.1f}%", f"league {lg_ints['xint'].mean() * 100:.1f}%")
+
+    sort = st.radio("Sort", ["Most surprising (lowest risk) first", "Most expected (highest risk) first", "Most recent first"], horizontal=True)
+    if sort.startswith("Most surprising"):
+        ints = ints.sort_values("xint")
+    elif sort.startswith("Most expected"):
+        ints = ints.sort_values("xint", ascending=False)
+    else:
+        ints = ints.sort_values(["game_date"], ascending=False)
+
+    def field_pos(y):
+        return f"own {100 - int(y)}" if y > 50 else (f"opp {int(y)}" if y < 50 else "50")
+
+    show = pd.DataFrame({
+        "Date": ints["game_date"], "Opp": ints["opponent"],
+        "Situation": [f"{int(dn)} & {int(yt)}, {field_pos(yl)}" for dn, yt, yl in zip(ints["down"], ints["ydstogo"], ints["yardline_100"])],
+        "Air yards": ints["air_yards"].astype(int), "Location": ints["pass_location"],
+        "Pressured": ints["was_pressure"].map({True: "Yes", False: "No"}).fillna("n/a"),
+        "INT risk": (ints["xint"] * 100).round(1).astype(str) + "%",
+        "Play": ints["play_desc"]})
+    st.dataframe(show, hide_index=True, width="stretch", height=460)
+
+    # risk distribution
+    fig = go.Figure()
+    fig.add_trace(go.Histogram(x=lg_ints["xint"] * 100, histnorm="percent", name="League INTs", marker_color=GRAY, opacity=0.6, xbins=dict(size=1)))
+    fig.add_trace(go.Histogram(x=me.loc[me["interception"] == 1, "xint"] * 100, histnorm="percent", name=qb_name, marker_color=RED, opacity=0.75, xbins=dict(size=1)))
+    fig.update_layout(barmode="overlay", title="How risky were the throws that got intercepted?",
+                      xaxis_title="Model INT risk on the throw (%)", yaxis_title="% of interceptions")
+    st.plotly_chart(style(fig), width="stretch")
+
+# ---------- 4. situations ----------
+with tabs[3]:
+    st.caption("Red = actual INT rate, gold = what the model expects for the same throws. Red taller than gold = more INTs than expected in that situation.")
+
+    def situation_chart(col, order, title):
+        g = me.groupby(col, observed=True).apply(summarize, include_groups=False).reindex(order).dropna(subset=["throws"])
+        fig = go.Figure()
+        fig.add_trace(go.Bar(x=g.index.astype(str), y=g["int_rate"], name="Actual", marker_color=RED,
+                             customdata=g["throws"], hovertemplate="%{x}: %{y:.2f}% on %{customdata:,.0f} throws<extra></extra>"))
+        fig.add_trace(go.Bar(x=g.index.astype(str), y=g["xint_rate"], name="Expected", marker_color=GOLD))
+        fig.update_layout(title=title, barmode="group", yaxis_title="INT rate (%)")
+        return style(fig, 330)
+
+    me = me.copy()
+    me["down_lbl"] = me["down"].map({1: "1st", 2: "2nd", 3: "3rd", 4: "4th"})
+    me["pressure_lbl"] = me["was_pressure"].map({True: "Pressured", False: "Clean pocket"})
+    me["cov_lbl"] = me["man_zone"].map({"MAN_COVERAGE": "Man", "ZONE_COVERAGE": "Zone"})
+    me["score_lbl"] = pd.cut(me["score_differential"], [-99, -9, -1, 0, 8, 99],
+                             labels=["Down 9+", "Down 1 to 8", "Tied", "Up 1 to 8", "Up 9+"])
+    me["time_lbl"] = np.where(me["half_seconds_remaining"] <= 120, "Last 2 min of half", "Rest of game")
+
+    a, b2 = st.columns(2)
+    with a: st.plotly_chart(situation_chart("down_lbl", ["1st", "2nd", "3rd", "4th"], "By down"), width="stretch")
+    with b2: st.plotly_chart(situation_chart("score_lbl", ["Down 9+", "Down 1 to 8", "Tied", "Up 1 to 8", "Up 9+"], "By score"), width="stretch")
+    a, b2 = st.columns(2)
+    with a: st.plotly_chart(situation_chart("pressure_lbl", ["Clean pocket", "Pressured"], "By pressure (2018 to 2025)"), width="stretch")
+    with b2: st.plotly_chart(situation_chart("cov_lbl", ["Man", "Zone"], "By coverage (2018 to 2025)"), width="stretch")
+    st.plotly_chart(situation_chart("time_lbl", ["Rest of game", "Last 2 min of half"], "By time"), width="stretch")
+
+# ---------- 5. risk map ----------
+with tabs[4]:
+    st.caption("The field from the QB's view: rows are how far the ball traveled, columns are where it went.")
+    metric = st.radio("Show", ["INTs over expected per 100 throws", "INT rate (%)", "Share of throws (%)"], horizontal=True)
+    depth_order = ["30+", "20 to 29", "10 to 19", "1 to 9", "Behind LOS"]
+    loc_order = ["left", "middle", "right"]
+
+    def grid(data):
+        g = data.groupby(["depth", "pass_location"], observed=True).apply(summarize, include_groups=False)
+        if metric.startswith("INTs over"):
+            v = g["ioe_per_100"]
+        elif metric.startswith("INT rate"):
+            v = g["int_rate"]
+        else:
+            v = g["throws"] / g["throws"].sum() * 100
+        z = v.unstack().reindex(index=depth_order, columns=loc_order)
+        n = g["throws"].unstack().reindex(index=depth_order, columns=loc_order)
+        return z, n
+
+    left, right = st.columns(2)
+    for col, data, title in [(left, me, qb_name), (right, d, "League")]:
+        z, n = grid(data)
+        diverging = metric.startswith("INTs over")
+        lim = np.nanmax(np.abs(z.values)) if diverging else None
+        fig = go.Figure(go.Heatmap(
+            z=z.values, x=["Left", "Middle", "Right"], y=depth_order,
+            colorscale=[[0, BLUE], [0.5, "#131D33"], [1, RED]] if diverging else [[0, "#131D33"], [1, RED]],
+            zmid=0 if diverging else None, zmin=-lim if diverging else None, zmax=lim if diverging else None,
+            text=[[f"{v:+.2f}" if diverging else f"{v:.1f}" for v in row] for row in z.values],
+            texttemplate="%{text}", textfont=dict(size=15), customdata=n.values,
+            hovertemplate="%{y}, %{x}: %{z:.2f} (%{customdata:,.0f} throws)<extra></extra>", showscale=False))
+        fig.update_layout(title=title)
+        fig.update_yaxes(title="Air yards")
+        with col:
+            st.plotly_chart(style(fig, 420), width="stretch")
+
+# ---------- 6. leaderboard ----------
+with tabs[5]:
+    st.caption(f"QBs with at least {min_throws:,} throws in the selected seasons.")
+    r = ranked.copy()
+    r["selected"] = r.index == qb_id
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=r["ioe_per_100"], y=r["epa"], mode="markers+text",
+                             text=[q.split(" ")[-1] for q in r["qb"]], textposition="top center",
+                             textfont=dict(size=10, color="#8C98B3"),
+                             marker=dict(size=[16 if s else 9 for s in r["selected"]],
+                                         color=[RED if s else BLUE for s in r["selected"]], opacity=0.85),
+                             customdata=np.stack([r["qb"], r["throws"], r["ints"], r["xints"]], axis=1),
+                             hovertemplate="%{customdata[0]}<br>%{customdata[1]:,.0f} throws, %{customdata[2]:.0f} INTs vs %{customdata[3]:.1f} expected<extra></extra>"))
+    fig.add_vline(x=0, line_color=GRAY, line_dash="dash")
+    fig.update_layout(title="Risk vs reward", xaxis_title="INTs over expected per 100 throws (left = safer)",
+                      yaxis_title="EPA per throw (up = more value)", showlegend=False)
+    st.plotly_chart(style(fig, 520), width="stretch")
+
+    # bayesian forest plot
+    bb = bayes.sort_values("multiplier")
+    pick = pd.concat([bb.head(12), bb.tail(8), bb[bb["qb_id"] == qb_id]]).drop_duplicates("qb_id").sort_values("multiplier", ascending=False)
+    names_map = throws.drop_duplicates("qb_id").set_index("qb_id")["qb"]
+    pick["name"] = pick["qb_id"].map(names_map).fillna(pick["qb"])
+    fig = go.Figure(go.Scatter(
+        x=pick["multiplier"], y=pick["name"], mode="markers",
+        marker=dict(size=10, color=[RED if i == qb_id else BLUE for i in pick["qb_id"]]),
+        error_x=dict(type="data", symmetric=False, array=pick["high_90"] - pick["multiplier"],
+                     arrayminus=pick["multiplier"] - pick["low_90"], color="#55627D"),
+        hovertemplate="%{y}: %{x:.2f}<extra></extra>"))
+    fig.add_vline(x=1, line_color=GRAY, line_dash="dash")
+    fig.update_layout(title="Bayesian INT multiplier with 90% intervals (best 12, worst 8, and selected QB)",
+                      xaxis_title="INT multiplier vs expected (left = safer)")
+    st.plotly_chart(style(fig, 620), width="stretch")
+
+    board = r[["rank", "qb", "team", "throws", "ints", "xints", "ioe", "ioe_per_100", "epa", "p_value"]].copy()
+    board = board.round({"xints": 1, "ioe": 1, "ioe_per_100": 2, "epa": 3, "p_value": 3})
+    board.columns = ["Rank", "QB", "Team", "Throws", "INTs", "Expected INTs", "INTs over expected",
+                     "Over expected per 100", "EPA per throw", "p-value"]
+    st.dataframe(board, hide_index=True, width="stretch")
+
+# ---------- 7. how the model works ----------
+with tabs[6]:
+    left, right = st.columns([1.1, 1])
+    with left:
+        st.markdown("""
+#### The idea
+Raw interception counts punish QBs who throw a lot or throw deep. This model asks a fairer question:
+**how often would an average QB be intercepted on the exact same throw?** Summing that probability over
+a QB's throws gives his **expected interceptions**. Actual minus expected is **interceptions over expected**.
+
+#### The data
+- Every NFL pass from 2018 to 2026 from nflverse play by play, cleaned with SQL in DuckDB
+- Sacks, spikes, and two point tries removed
+- Pressure and coverage data (2018 to 2025) joined in for the deep dive model
+
+#### The model
+- **Features:** air yards, pass location, QB hit, shotgun, no huddle, down, distance, field position,
+  score, time left, win probability. No QB identity, so it describes an average QB.
+- **Models:** logistic regression baseline and XGBoost, trained on 2018 to 2024 and tested on 2025 and 2026
+- **No leakage:** every throw is scored by a model that never saw its game (5 fold cross validation grouped by game)
+- **Significance:** a z test on actual minus expected, using the variance of the summed probabilities
+- **Bayesian ratings:** Poisson likelihood with a Gamma prior fit across 94 QBs, so small samples shrink toward average
+
+#### Limitations
+- No player tracking: the model can't see receiver separation or ball placement
+- Tipped passes and drops that become interceptions count the same as bad decisions
+- An AUC near 0.72 is normal here: much of an interception is unpredictable from public data
+""")
+    with right:
+        mt = metrics.copy()
+        mt["auc"] = mt["auc"].map(lambda v: "n/a" if v == 0.5 else f"{v:.3f}")
+        mt.columns = ["Model", "AUC", "Brier score", "Expected INTs", "Actual INTs"]
+        st.markdown("#### Test set results (2025 and 2026)")
+        st.dataframe(mt.round(1), hide_index=True, width="stretch")
+
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=[0, 8], y=[0, 8], mode="lines", line=dict(color=GRAY, dash="dash"), name="Perfect"))
+        fig.add_trace(go.Scatter(x=cal["pred"], y=cal["actual"], mode="lines+markers", line=dict(color=RED, width=3), name="XGBoost"))
+        fig.update_layout(title="Calibration: predicted vs actual INT rate (%)", xaxis_title="Predicted", yaxis_title="Actual")
+        st.plotly_chart(style(fig, 330), width="stretch")
+
+        nice = {"air_yards": "Air yards", "air_sq": "Air yards (squared)", "loc_middle": "Thrown to middle",
+                "down": "Down", "time_to_throw": "Time to throw", "pressure": "Pressure", "ydstogo": "Yards to go",
+                "wp": "Win probability", "score_differential": "Score", "half_seconds_remaining": "Time left in half",
+                "yardline_100": "Field position", "qb_hit": "QB hit", "shotgun": "Shotgun", "box": "Defenders in box",
+                "rushers": "Pass rushers", "man": "Man coverage", "loc_left": "Thrown left", "loc_right": "Thrown right",
+                "no_huddle": "No huddle"}
+        sh = shap.head(10).iloc[::-1]
+        fig = go.Figure(go.Bar(x=sh["mean_abs_shap"], y=[nice.get(f, f.replace("cov_", "Coverage: ")) for f in sh.iloc[:, 0]],
+                               orientation="h", marker_color=BLUE))
+        fig.update_layout(title="What drives INT risk (mean |SHAP|, pressure and coverage model)")
+        st.plotly_chart(style(fig, 380), width="stretch")

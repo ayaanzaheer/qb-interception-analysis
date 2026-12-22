@@ -24,4 +24,9 @@ for y in range(2018, 2026):
         print("downloading participation", y)
         urllib.request.urlretrieve(part.format(y), path)
 
+# player names (for full QB names in the dashboard)
+names = f"{out_dir}/players.parquet"
+if not os.path.exists(names):
+    urllib.request.urlretrieve("https://github.com/nflverse/nflverse-data/releases/download/players/players.parquet", names)
+
 print("done")

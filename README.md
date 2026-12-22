@@ -104,7 +104,15 @@ Both models predict well calibrated totals: 755.5 expected vs 738 actual interce
 
 ## Dashboard
 
-[Live here](https://qb-interceptions.streamlit.app/). `app.py` is a Streamlit app: pick any QB and season range to see interceptions over expected by season, by throw depth, risk vs reward, and a full leaderboard.
+[Live here](https://qb-interceptions.streamlit.app/). Pick any QB and season range:
+
+- **Overview:** actual vs expected interceptions, season trends, significance, and the Bayesian rating
+- **Compare QBs:** two QBs side by side on every metric, by season and by throw depth
+- **Throw explorer:** every interception with its model risk and play description, from most surprising to most expected
+- **Situations:** actual vs expected by down, score, pressure, coverage, and time
+- **Risk map:** where on the field a QB's interceptions come from, vs the league
+- **Leaderboard:** risk vs reward, Bayesian ratings with 90% intervals, and full rankings
+- **How the model works:** methods, test results, calibration, and SHAP
 
 ```
 streamlit run app.py
@@ -118,8 +126,8 @@ notebooks/
   01_explore.ipynb   what makes interceptions more likely
   02_model.ipynb     models, expected INTs, QB rankings, arm punts
   03_deep_dive.ipynb pressure and coverage model, SHAP, Bayesian ratings
-app.py               Streamlit dashboard
-results/             summary tables used by the dashboard
+app.py               Streamlit dashboard (7 tabs)
+results/             model outputs and the throw level table used by the dashboard
 tableau/             data exported for the Tableau dashboard
 images/              charts used in this README
 ```
@@ -130,6 +138,7 @@ images/              charts used in this README
 pip install -r requirements.txt jupyter
 python src/download_data.py
 python src/build_dataset.py
+python src/export_dashboard_data.py   # after running notebook 02
 ```
 
 Then run `notebooks/01_explore.ipynb`, `notebooks/02_model.ipynb`, and `notebooks/03_deep_dive.ipynb` in order.
