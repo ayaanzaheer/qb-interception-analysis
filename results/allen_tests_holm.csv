@@ -1,0 +1,17 @@
+test,p_value,holm_p,significant_after_correction
+"INT worthy throws, raw",0.049,0.784,False
+2024 season,0.0627,0.941,False
+2026 season,0.1312,1.0,False
+2023 season,0.2799,1.0,False
+2019 season,0.3363,1.0,False
+2020 season,0.3621,1.0,False
+"INT worthy throws, risk adjusted",0.381,1.0,False
+2018 season,0.4712,1.0,False
+Deep throws (20+ yards),0.4729,1.0,False
+2022 season,0.566,1.0,False
+Throws under 20 yards,0.5973,1.0,False
+Without arm punts and heaves,0.7449,1.0,False
+2025 season,0.886,1.0,False
+"With weather, home, opponent",0.93,1.0,False
+2021 season,0.9407,1.0,False
+Career INTs vs expected,0.9957,1.0,False

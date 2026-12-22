@@ -1,0 +1,5 @@
+metric,year_to_year_r,p_value,pairs
+INTs over expected per 100 throws,0.134,0.089,163
+Raw INT rate,0.14,0.074,163
+Expected INT rate (throw choices),0.363,0.0,163
+"INT worthy throw rate (charting, 2022+)",0.207,0.073,76

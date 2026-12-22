@@ -8,6 +8,14 @@ To answer it, I built an interception probability model on every NFL pass from 2
 
 **Tech stack:** Python, SQL (DuckDB), pandas, scikit-learn, XGBoost, SHAP, SciPy, Streamlit, Tableau
 
+## What this project can and can't tell you
+
+Read this first. These limits come from the public data, not from the code, and no model can get around them.
+
+1. **It can't see why a throw went wrong.** Public data has no player tracking, so there is no record of how open the receiver was, where the ball was placed, or what the play call was. A bad read, a bad throw, a receiver running the wrong route, and a great play by the defender all look the same. So this project can say how often Allen is intercepted, but not whether it's because of his decisions.
+2. **The "interception worthy" charting is human judgment.** People watching film decide whether each throw should have been intercepted. It's the best public measure of throw quality, but two charters can disagree on the same throw, and it only exists from 2022 on.
+3. **"Expected" is based on the throws he chose to make.** The model knows how deep each throw went, where it went, and whether he got hit. Those are partly his own choices: throwing deep is a decision, and holding the ball too long gets you hit. So "average for his throws" means average given the throws he decided to attempt, not proof that those were good choices.
+
 ## The answer
 
 **About average, leaning slightly worse, and the data cannot say why.** Two independent measures:
@@ -16,7 +24,7 @@ To answer it, I built an interception probability model on every NFL pass from 2
 | --- | --- | --- |
 | Interceptions vs model expectation (2018 to 2026) | 114 vs 114.1 expected | Exactly average for his situations |
 | Bayesian INT rating (shrinks noisy rankings) | 1.00, 90% interval 0.87 to 1.13 | Average; his true rank could be anywhere in the middle |
-| Throws charters marked "interception worthy" (2022 to 2026) | 4.13% vs 3.45% league, 27th of 32 (p = 0.049) | More bad balls than most starters (borderline, see note on multiple tests) |
+| Throws charters marked "interception worthy" (2022 to 2026) | 4.13% vs 3.45% league, 27th of 32 (p = 0.049) | More bad balls than most starters, but not significant after correcting for multiple tests |
 | Same, adjusted for how risky each throw was | 116 vs 107.2 expected, 28th of 32 (p = 0.38) | Leans worse, but within normal variation |
 
 The charting data answers a question the model can't: are his interceptions bad throws, or just bad luck? Defenders caught 50.9% of his interception worthy throws (league 50.4%), so his total is not inflated or hidden by luck. He does throw more interception worthy balls than most QBs, but most of that gap comes from attempting riskier throws; after adjusting for throw risk the difference is no longer statistically significant. See the [charting check](#charting-check-ftn-2022-to-2026) below.
@@ -50,6 +58,23 @@ The main model only knows the game situation. Buffalo plays more outdoor, cold, 
 
 The answer does not change. Weather and opponent strength barely move anyone's ranking.
 
+### Is beating your expected INTs a real skill?
+
+If a QB who beats his expected interceptions one season also does it the next, it's a skill. If not, it's mostly luck. I checked every QB with 300+ throws in back to back seasons (163 pairs):
+
+| Year to year correlation | r | p-value |
+| --- | --- | --- |
+| INTs over expected per 100 throws | 0.13 | 0.09 |
+| Raw interception rate | 0.14 | 0.07 |
+| Expected interception rate (how risky his throws are) | 0.36 | < 0.001 |
+| Interception worthy throw rate (charting, 76 pairs) | 0.21 | 0.07 |
+
+**One season of interceptions over expected says very little about the next.** What QBs do repeat is how risky their throws are (r = 0.36). That explains why Allen swings from 6 INTs vs 12.4 expected in 2024 to 14 vs 9.5 in 2026, and why multi season totals and the Bayesian ratings are the numbers to trust, not single seasons.
+
+### Correcting for multiple tests
+
+Running many tests makes a few look significant by chance. I applied a Holm correction to the 16 Allen tests in this project (career, deep, short, arm punts removed, weather model, both charting tests, and each season). **None are significant after the correction.** The closest, the raw charting result (p = 0.049), becomes p = 0.78. The full table is in `results/allen_tests_holm.csv`.
+
 ### Risk vs reward
 
 Every throw was split into 5 equal groups by its interception risk. Value is EPA (expected points added), which includes the points lost on interceptions.
@@ -64,7 +89,19 @@ Every throw was split into 5 equal groups by its interception risk. Value is EPA
 - **His riskiest throws gained more value on average than his other throws, interceptions included,** and slightly more than the league's riskiest throws (24th of 41, so middle of the pack).
 - **His biggest edge is on his routine throws** (+0.161 vs +0.087), not on his gambles.
 - **His interceptions cost less than average,** partly because more of them are arm punts and end of half heaves.
-- This describes what happened on these throws; it does not show what would have happened if he had thrown somewhere else. Sacks, scrambles, and throwaways are not in the comparison, so it compares throws to throws, not throwing to the alternatives.
+- This describes what happened on these throws; it does not show what would have happened if he had thrown somewhere else.
+
+**Every dropback, not just throws.** Playing it safe can also mean taking a sack or scrambling, so I compared all of his dropbacks (`results/dropbacks.csv`):
+
+| Dropback outcome, 2018 to 2026 | Allen share | Allen EPA | League share | League EPA |
+| --- | --- | --- | --- | --- |
+| Riskiest 20% of throws | 17.9% | +0.314 | 17.8% | +0.280 |
+| All other throws | 69.6% | +0.161 | 71.2% | +0.087 |
+| Scramble | 7.6% | +0.629 | 4.7% | +0.410 |
+| Sack | 5.0% | -1.324 | 6.4% | -1.440 |
+| **All dropbacks** | | **+0.150** | | **+0.039** |
+
+He takes fewer sacks than average and scrambles more often and better, so his value per dropback (+0.150) is almost 4 times the league's.
 
 ### What about arm punts?
 
@@ -201,6 +238,7 @@ python src/build_dataset.py
 python src/export_dashboard_data.py   # after running notebook 02
 python src/charting_check.py
 python src/robustness_check.py
+python src/extra_checks.py
 ```
 
 Then run `notebooks/01_explore.ipynb`, `notebooks/02_model.ipynb`, and `notebooks/03_deep_dive.ipynb` in order.
@@ -212,7 +250,8 @@ Then run `notebooks/01_explore.ipynb`, `notebooks/02_model.ipynb`, and `notebook
 - Tipped passes and receiver drops that become interceptions count the same as bad throws in the model (the charting check separates them, from 2022 on)
 - Interception worthy charting is human judgment and only exists from 2022 on
 - **Several features are partly the QB's own choices** (air yards, where he throws, getting hit when he holds the ball). So "expected" means expected for the throws he chose to make; adjusting for them also adjusts away some of his decision making
-- **Many comparisons were tested** (by season, depth, pressure, coverage, and across 41 QBs). With that many tests, a few results near p = 0.05 will appear by chance, so the borderline ones (like the charting result, p = 0.049) are suggestive, not proven
+- **Many comparisons were tested.** After a Holm correction across the 16 Allen tests, none are significant, so every split in this project should be read as description, not proof
+- **Single seasons are mostly noise.** INTs over expected barely carries over from one season to the next (r = 0.13)
 - **Rankings of noisy numbers are rough.** A rank like 26th of 41 with p = 0.996 means his true rank could be anywhere in the middle; the Bayesian intervals show the real uncertainty
 - No adjustment for receivers (drops and tips that become interceptions differ by receiving corps); the charting check covers this from 2022 on
 - Pressure and coverage data is not available yet for 2026, so the main model does not use it

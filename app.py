@@ -56,13 +56,16 @@ def load():
     metrics = pd.read_csv("results/model_metrics.csv")
     cal = pd.read_csv("results/calibration.csv")
     shap = pd.read_csv("results/shap_importance.csv")
+    stab = pd.read_csv("results/stability.csv")
+    holm = pd.read_csv("results/allen_tests_holm.csv")
+    drop = pd.read_csv("results/dropbacks.csv", index_col=0)
     chart = pd.read_csv("results/charting_qb.csv")
     throws["depth"] = pd.cut(throws["air_yards"], [-99, 0, 9, 19, 29, 99],
                              labels=["Behind LOS", "1 to 9", "10 to 19", "20 to 29", "30+"])
-    return throws, bayes, metrics, cal, shap, chart
+    return throws, bayes, metrics, cal, shap, chart, stab, holm, drop
 
 
-throws, bayes, metrics, cal, shap, chart = load()
+throws, bayes, metrics, cal, shap, chart, stab, holm, drop = load()
 
 
 def summarize(d):
@@ -126,6 +129,14 @@ tabs = st.tabs(["Overview", "Compare QBs", "Throw explorer", "Situations", "Risk
 
 # ---------- 1. overview ----------
 with tabs[0]:
+    with st.expander("What this dashboard can and can't tell you (read first)"):
+        st.markdown("""
+1. **It can't see why a throw went wrong.** There's no public tracking data on how open the receiver was, where the ball was placed, or the play call. A bad read, a bad throw, a wrong route, and a great defensive play all look the same.
+2. **"Interception worthy" charting is human judgment.** People watching film decide if a throw should have been picked. It's the best public measure of throw quality, but charters can disagree, and it only starts in 2022.
+3. **"Expected" is based on the throws he chose to make.** Throw depth, direction, and getting hit are partly the QB's own choices, so "average for his throws" is not proof those were good choices.
+4. **Single seasons are mostly noise.** Beating your expected INTs one year barely predicts the next (correlation 0.13). Trust multi season totals.
+5. **Many splits are shown here.** After correcting for multiple tests, none of Josh Allen's results are statistically significant.
+""")
     in_rank = qb_id in ranked.index
     rank_txt = f"{int(ranked.loc[qb_id, 'rank'])} of {len(ranked)}" if in_rank else "Below min throws"
     epa_rank = int(ranked["epa"].rank(ascending=False)[qb_id]) if in_rank else None
@@ -231,6 +242,15 @@ with tabs[0]:
                       xaxis_title="Interception risk group", yaxis_title="EPA per throw (interceptions included)",
                       yaxis2=dict(title="INT rate (%)", overlaying="y", side="right", showgrid=False))
     st.plotly_chart(style(fig, 400), width="stretch")
+    if qb_id == ALLEN_ID:
+        st.caption("Every dropback, 2018 to 2026 (sacks and scrambles included):")
+        c = st.columns(3)
+        with c[0]: card("Value per dropback", f"{drop.loc['All dropbacks', 'mean_allen']:+.3f}",
+                        f"EPA, league {drop.loc['All dropbacks', 'mean_league']:+.3f}", "good")
+        with c[1]: card("Sack rate", f"{drop.loc['Sack', 'share_allen']:.1f}%",
+                        f"league {drop.loc['Sack', 'share_league']:.1f}%", "good")
+        with c[2]: card("Scramble rate", f"{drop.loc['Scramble', 'share_allen']:.1f}%",
+                        f"{drop.loc['Scramble', 'mean_allen']:+.3f} EPA each, league {drop.loc['Scramble', 'mean_league']:+.3f}", "good")
     st.write("")
 
     # charting check: throw quality from FTN charters (2022+)
@@ -513,6 +533,19 @@ a QB's throws gives his **expected interceptions**. Actual minus expected is **i
                 "yardline_100": "Field position", "qb_hit": "QB hit", "shotgun": "Shotgun", "box": "Defenders in box",
                 "rushers": "Pass rushers", "man": "Man coverage", "loc_left": "Thrown left", "loc_right": "Thrown right",
                 "no_huddle": "No huddle"}
+        st.markdown("#### Is it a skill or luck? (year to year correlation)")
+        stt = stab[["metric", "year_to_year_r", "p_value", "pairs"]].round(3)
+        stt.columns = ["Metric", "Correlation (r)", "p-value", "QB season pairs"]
+        st.dataframe(stt, hide_index=True, width="stretch")
+        st.caption("INTs over expected barely repeats from season to season, so single seasons are mostly luck. "
+                   "How risky a QB's throws are does repeat.")
+
+        st.markdown("#### Josh Allen tests after a Holm correction")
+        ht = holm[["test", "p_value", "holm_p"]].round(3)
+        ht.columns = ["Test", "p-value", "Corrected p-value"]
+        st.dataframe(ht, hide_index=True, width="stretch", height=300)
+        st.caption("Running 16 tests makes a few look significant by chance. After correcting, none are.")
+
         sh = shap.head(10).iloc[::-1]
         fig = go.Figure(go.Bar(x=sh["mean_abs_shap"], y=[nice.get(f, f.replace("cov_", "Coverage: ")) for f in sh.iloc[:, 0]],
                                orientation="h", marker_color=BLUE))

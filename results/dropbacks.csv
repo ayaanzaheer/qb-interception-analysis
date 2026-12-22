@@ -1,0 +1,6 @@
+outcome,size_allen,mean_allen,share_allen,size_league,mean_league,share_league
+All other throws,4001.0,0.161,69.583,131777.0,0.087,71.158
+Riskiest 20% of throws,1027.0,0.314,17.861,32939.0,0.28,17.787
+Sack,287.0,-1.324,4.991,11796.0,-1.44,6.37
+Scramble,435.0,0.629,7.565,8657.0,0.41,4.675
+All dropbacks,5750.0,0.15,100.0,185189.0,0.039,100.0
