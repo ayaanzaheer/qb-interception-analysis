@@ -12,7 +12,7 @@ To answer it, I built an interception probability model on every NFL pass from 2
 
 **No. Over his career, Allen has thrown exactly as many interceptions as an average QB would on the same throws.**
 
-**The key insight: his interceptions come from how often he throws deep, not from careless decisions.** Allen throws 20+ yards downfield more often than all but 4 of 41 QBs, and that is where his interceptions pile up (45 vs 40.6 expected). On every throw under 20 yards he is better than average (69 vs 73.5 expected), which cancels it out. Neither gap is large enough to be statistically significant, so the honest read is a pattern, not proof.
+**A pattern worth noting (not proof):** Allen throws 20+ yards downfield more than all but 4 of 41 QBs. On those deep throws he is slightly above expected (45 vs 40.6), and on throws under 20 yards he is slightly below (69 vs 73.5), which cancels out. Neither gap is statistically significant (p = 0.47 and 0.60). The model controls for the situation, not for receiver separation or ball placement, so it can say his interceptions are about average for the throws he attempts, but it cannot judge his decision making.
 
 | | Josh Allen (2018 to 2026) |
 | --- | --- |
