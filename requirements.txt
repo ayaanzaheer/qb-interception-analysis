@@ -1,0 +1,11 @@
+pandas==3.0.5
+numpy==2.5.3
+scipy==1.18.1
+pyarrow==26.0.1
+duckdb==2.0.1
+matplotlib==3.11.2
+scikit-learn==1.9.1
+xgboost==3.4.1
+altair==6.4.0
+streamlit==1.69.0
+jupyter

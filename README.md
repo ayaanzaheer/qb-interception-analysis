@@ -1,0 +1,145 @@
+# Is Josh Allen's Interception Problem Real?
+
+Josh Allen has a reputation for risky throws and turnovers. This project asks a fairer question: **given the kinds of throws he attempts, does Allen throw more or fewer interceptions than an average NFL quarterback would?**
+
+To answer it, I built an interception probability model on every NFL pass from 2018 to 2026 and ranked 41 quarterbacks by **interceptions over expected**. The Streamlit dashboard works for any QB.
+
+**Tech stack:** Python, SQL (DuckDB), pandas, scikit-learn, XGBoost, SHAP, SciPy, Streamlit, Tableau
+
+## The answer
+
+**No. Over his career, Allen has thrown exactly as many interceptions as an average QB would on the same throws.**
+
+| | Josh Allen (2018 to 2026) |
+| --- | --- |
+| Throws | 5,028 |
+| Actual interceptions | 114 |
+| Expected interceptions | 114.1 |
+| Interceptions over expected | -0.1 (rank 26 of 41) |
+| p-value | 0.996 (no real difference from average) |
+| EPA per throw | 0.192 (rank 10 of 41) |
+
+- **The reputation comes from volume, not recklessness.** Allen throws a lot, so his raw total is high, but his interception rate (2.27%) matches the league rate (2.28%).
+- **He throws deep more often than most** (14.2% of throws are 20+ air yards vs 11.7% league wide). On those deep throws he is slightly above expected (45 vs 40.6), and on intermediate throws he is below it (32 vs 37.1). Neither gap is statistically significant.
+- **The risk pays off.** His value per throw ranks 10th of 41 QBs, so his aggressiveness creates more value than the interceptions cost.
+- **Season to season it swings.** His 2024 MVP season was his best (6 interceptions vs 12.4 expected, p = 0.06). This season he is running hot again (14 vs 9.5 expected through Dec 20, p = 0.13). Neither is outside normal luck.
+
+### What about arm punts?
+
+Some interceptions barely hurt the team. On 3rd and 10+ from your own side of the field, a deep incompletion means a punt anyway, so an interception there costs about as much as a punt (an "arm punt"). End of half heaves work the same way.
+
+| | Josh Allen | League |
+| --- | --- | --- |
+| 3rd and 10+ on own side, thrown 20+ yards | 31.5% | 18.2% |
+| Share of INTs that were arm punts or heaves | 7.0% (8 of 114) | 4.6% |
+
+Allen arm punts far more often than most QBs, so some of his reputation comes from interceptions that cost very little. With those throws removed, he threw **106 interceptions vs 109.3 expected** (p = 0.75). The answer doesn't change: his interceptions are about average for the throws he makes. The dashboard has a checkbox to leave these throws out for any QB.
+
+![Allen by season](images/allen_by_season.png)
+
+![Risk vs reward](images/risk_vs_reward.png)
+
+## Going deeper
+
+### Pressure and coverage
+
+I joined play by play with pressure, time to throw, pass rushers, and defensive coverage data (2018 to 2025).
+
+| 2018 to 2025 | Josh Allen | League |
+| --- | --- | --- |
+| Pressured on | 27.1% of throws | 27.4% |
+| INT rate when pressured | 2.88% | 3.18% |
+| INT rate vs zone coverage | 2.17% | 2.35% |
+| Tight window throws (NGS aggressiveness), 2025 | 11.3% | 15.2% |
+
+- **Allen is better than average under pressure and against zone.**
+- **He throws deep, but not into tight windows more than most.** His intended air yards are above average almost every season, but Next Gen Stats shows his share of throws into tight coverage is usually at or below league average.
+- **Adding pressure and coverage barely improved the model** (AUC 0.720 to 0.725 on 2024 and 2025). Situation already captures most of what is predictable; the rest of an interception comes down to ball placement, the defender, and tips. With the richer model, Allen threw 100 INTs vs 102.3 expected from 2018 to 2025.
+
+### Which INTs were truly bad decisions? (SHAP)
+
+SHAP breaks each prediction into how much each feature pushed the risk up or down. Air yards dominate, followed by throwing to the middle of the field, down, time to throw, and pressure.
+
+![SHAP importance](images/shap_importance.png)
+
+Allen's most "unexpected" interceptions were short, clean pocket throws the model rated under 1% risk: true bad decisions or bad luck. His most "expected" ones were deep shots under pressure or end of half heaves. The notebook lists both with play descriptions, so they can be checked against film.
+
+![SHAP example](images/shap_allen_example.png)
+
+### Bayesian QB ratings
+
+Raw rankings let small samples win by luck. A Bayesian model (Poisson likelihood with a Gamma prior, fit to 94 QBs with 300+ throws) estimates each QB's true **INT multiplier** with a 90% interval:
+
+- Real QB differences exist but are small: true multipliers vary by about 0.14 around 1.0.
+- **Josh Allen: 1.00 (90% interval 0.87 to 1.13).** A 51% chance he is better than average. As average as it gets.
+- Only a handful of QBs are clearly different from average (90% interval entirely above or below 1.0). Better: Aaron Rodgers (0.71), Russell Wilson (0.80), Tom Brady (0.85), Patrick Mahomes (0.87). Worse: Jameis Winston (1.24), Sam Darnold (1.17).
+
+![Bayesian ratings](images/bayes_ratings.png)
+
+## Data
+
+- Source: [nflverse](https://github.com/nflverse/nflverse-data) play by play, participation (pressure and coverage), and Next Gen Stats data (free, public)
+- 164,719 pass attempts from 2018 to 2026 (2026 through Dec 20), regular season and playoffs
+- Removed sacks, spikes, and two point tries
+- Cleaned with SQL in DuckDB (`src/build_dataset.py`)
+
+## Method
+
+1. **Features:** only things known before the ball lands: air yards, QB hit, shotgun, no huddle, down, distance, field position, score, time left, win probability, and pass location. No QB identity, so the model describes an average QB making the same throw.
+2. **Models:** logistic regression baseline and XGBoost, trained on 2018 to 2024 and tested on 2025 and 2026.
+3. **Expected interceptions:** every throw gets a probability from a model that never saw its game (5 fold cross validation grouped by game). A QB's expected total is the sum of those probabilities.
+4. **Significance:** the gap between actual and expected is tested with a z test, using the variance of the sum of the throw probabilities.
+
+| Model | AUC (2025 to 2026 test) | Brier score |
+| --- | --- | --- |
+| Baseline (league average) | n/a | 0.02203 |
+| Logistic regression | 0.712 | 0.02168 |
+| XGBoost | 0.716 | 0.02173 |
+
+Both models predict well calibrated totals: 755.5 expected vs 738 actual interceptions in the test seasons. An AUC around 0.71 is normal here, because most interceptions depend on things play by play data cannot see.
+
+![Calibration](images/calibration.png)
+
+## Dashboard
+
+`app.py` is a Streamlit app: pick any QB and season range to see interceptions over expected by season, by throw depth, risk vs reward, and a full leaderboard.
+
+```
+streamlit run app.py
+```
+
+## Project structure
+
+```
+src/                 data download and SQL cleaning scripts
+notebooks/
+  01_explore.ipynb   what makes interceptions more likely
+  02_model.ipynb     models, expected INTs, QB rankings, arm punts
+  03_deep_dive.ipynb pressure and coverage model, SHAP, Bayesian ratings
+app.py               Streamlit dashboard
+results/             summary tables used by the dashboard
+tableau/             data exported for the Tableau dashboard
+images/              charts used in this README
+```
+
+## Run it yourself
+
+```
+pip install -r requirements.txt
+python src/download_data.py
+python src/build_dataset.py
+```
+
+Then run `notebooks/01_explore.ipynb`, `notebooks/02_model.ipynb`, and `notebooks/03_deep_dive.ipynb` in order.
+
+## Limitations
+
+- No player tracking, so the model cannot see how open a receiver was or where the ball was placed
+- Tipped passes and receiver drops that become interceptions count the same as bad decisions
+- Pressure and coverage data is not available yet for 2026, so the main model does not use it
+
+## What I'd add next
+
+- Check whether interceptions over expected is a stable skill year to year
+- Win probability lost on each interception, to measure how costly they were
+- Separate models for each throw depth
