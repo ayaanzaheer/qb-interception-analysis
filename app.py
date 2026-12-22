@@ -6,27 +6,33 @@ import plotly.graph_objects as go
 import streamlit as st
 from scipy import stats
 
-st.set_page_config(page_title="QB Interceptions Over Expected", page_icon="🏈", layout="wide")
+st.set_page_config(page_title="QB Interceptions Over Expected", layout="wide")
 
-# colors used in every chart
-RED = "#E8483B"
-BLUE = "#4C8DF6"
-GRAY = "#7A869A"
-GOLD = "#F2B134"
+# colors used in every chart: one accent for the selected QB, neutrals for everything else,
+# and muted red / green only for more / fewer interceptions than expected
+ACCENT = "#5B8DEF"
+COMPARE = "#A3AABB"
+EXPECTED = "#7D8597"
+GRAY = "#5C6475"
+BAD = "#D9776B"
+GOOD = "#6FBF8E"
+PANEL = "#161A23"
+SOURCE = "Source: nflverse play by play, 2018 to 2026 (through Dec 20, 2026)."
 ALLEN_ID = "00-0034857"
 
 # ---------- styling ----------
 st.markdown("""
 <style>
 .block-container {padding-top: 2rem; max-width: 1350px;}
-h1, h2, h3 {letter-spacing: -0.01em;}
-.card {background: #131D33; border: 1px solid #22304F; border-radius: 12px; padding: 14px 18px; min-height: 128px;}
-.card .label {color: #8C98B3; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em;}
-.card .value {font-size: 1.9rem; font-weight: 700; margin-top: 2px;}
-.card .sub {color: #8C98B3; font-size: 0.85rem; margin-top: 2px;}
-.good {color: #4CC38A;} .bad {color: #E8483B;} .neutral {color: #E6EAF2;}
-.verdict {background: #131D33; border-left: 4px solid #E8483B; border-radius: 8px; padding: 14px 18px; margin: 8px 0 4px 0; font-size: 1.05rem;}
-.subtitle {color: #8C98B3; font-size: 1rem; margin-top: -10px;}
+h1 {font-size: 2rem !important; font-weight: 700 !important;}
+h3, h4 {font-size: 1.15rem !important; font-weight: 600 !important;}
+.card {background: #161A23; border: 1px solid #262B38; border-radius: 6px; padding: 14px 16px; min-height: 120px;}
+.card .label {color: #9AA1B2; font-size: 0.9rem;}
+.card .value {font-size: 2rem; font-weight: 600; margin-top: 2px;}
+.card .sub {color: #9AA1B2; font-size: 0.9rem; margin-top: 2px;}
+.good {color: #6FBF8E;} .bad {color: #D9776B;} .neutral {color: #E6E8EE;}
+.verdict {border: 1px solid #262B38; border-left: 3px solid #5B8DEF; border-radius: 6px; padding: 12px 16px; margin: 8px 0 4px 0; font-size: 1rem;}
+.subtitle {color: #9AA1B2; font-size: 1rem; margin-top: -10px;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -43,9 +49,16 @@ def style(fig, height=380):
     fig.update_layout(template="plotly_dark", height=height, paper_bgcolor="rgba(0,0,0,0)",
                       plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=10, r=10, t=45, b=10),
                       font=dict(size=13), legend=dict(orientation="h", y=-0.15, x=0))
-    fig.update_xaxes(gridcolor="#1E2A44")
-    fig.update_yaxes(gridcolor="#1E2A44")
+    fig.update_xaxes(gridcolor="#262B38", zerolinecolor="#262B38")
+    fig.update_yaxes(gridcolor="#262B38", zerolinecolor="#262B38")
+    fig.update_layout(title_font=dict(size=15))
     return fig
+
+
+def plot_chart(fig, height=380, note=SOURCE):
+    # plot a chart with the shared look and a source note under it
+    st.plotly_chart(style(fig, height), width="stretch")
+    st.caption(note)
 
 
 # ---------- data ----------
@@ -127,11 +140,11 @@ st.markdown(f'<div class="subtitle">An expected interceptions model on {len(thro
             'given depth, pressure, down, distance, score, and time.</div>', unsafe_allow_html=True)
 st.write("")
 
-tabs = st.tabs(["Overview", "Compare QBs", "Throw explorer", "Situations", "Risk map", "Leaderboard", "How the model works"])
+tabs = st.tabs(["Overview", "Compare QBs", "Throw explorer", "Situations", "Risk map", "Leaderboard", "Methodology"])
 
 # ---------- 1. overview ----------
 with tabs[0]:
-    with st.expander("What this dashboard can and can't tell you (read first)"):
+    with st.expander("Limitations"):
         st.markdown("""
 1. **It can't see why a throw went wrong.** There's no public tracking data on how open the receiver was, where the ball was placed, or the play call. A bad read, a bad throw, a wrong route, and a great defensive play all look the same.
 2. **"Interception worthy" charting is human judgment.** People watching film decide if a throw should have been picked. It's the best public measure of throw quality, but charters can disagree, and it only starts in 2022.
@@ -186,20 +199,23 @@ with tabs[0]:
 
     with left:
         fig = go.Figure(go.Bar(x=s["season"], y=s["ioe"],
-                               marker_color=[RED if v > 0 else BLUE for v in s["ioe"]],
+                               marker_color=[BAD if v > 0 else GOOD for v in s["ioe"]],
                                customdata=np.stack([s["ints"], s["xints"]], axis=1),
                                hovertemplate="%{x}: %{customdata[0]:.0f} INTs vs %{customdata[1]:.1f} expected<extra></extra>"))
         fig.add_hline(y=0, line_color=GRAY)
-        fig.update_layout(title="INTs over expected by season (red = more than expected)")
-        st.plotly_chart(style(fig), width="stretch")
+        above = int((s["ioe"] > 0).sum())
+        fig.update_layout(title=f"More INTs than expected in {above} of {len(s)} seasons",
+                          yaxis_title="INTs over expected")
+        plot_chart(fig, note="Red = more interceptions than expected, green = fewer. " + SOURCE)
 
     with right:
         fig = go.Figure()
-        fig.add_trace(go.Scatter(x=s["season"], y=s["int_rate"], name=f"{qb_name} actual", mode="lines+markers", line=dict(color=RED, width=3)))
-        fig.add_trace(go.Scatter(x=s["season"], y=s["xint_rate"], name=f"{qb_name} expected", mode="lines+markers", line=dict(color=GOLD, dash="dash")))
+        fig.add_trace(go.Scatter(x=s["season"], y=s["int_rate"], name=f"{qb_name} actual", mode="lines+markers", line=dict(color=ACCENT, width=3)))
+        fig.add_trace(go.Scatter(x=s["season"], y=s["xint_rate"], name=f"{qb_name} expected", mode="lines+markers", line=dict(color=EXPECTED, dash="dash")))
         fig.add_trace(go.Scatter(x=lg["season"], y=lg["int_rate"], name="League", mode="lines", line=dict(color=GRAY)))
-        fig.update_layout(title="INT rate by season (%)")
-        st.plotly_chart(style(fig), width="stretch")
+        fig.update_layout(title=f"INT rate {m['int_rate']:.2f}% vs {m['xint_rate']:.2f}% expected, {years[0]} to {years[1]}",
+                          yaxis_title="INT rate (%)")
+        plot_chart(fig)
 
     # risk vs reward: do the risky throws pay off, interceptions included?
     st.subheader("Risk vs reward: what do his risky throws produce?")
@@ -234,16 +250,18 @@ with tabs[0]:
     bm = me.assign(b=band(me["xint"])).groupby("b", observed=True).agg(epa=("epa", "mean"), ir=("interception", "mean"), n=("epa", "size"))
     bl = d.assign(b=band(d["xint"])).groupby("b", observed=True).agg(epa=("epa", "mean"), ir=("interception", "mean"))
     fig = go.Figure()
-    fig.add_trace(go.Bar(x=bm.index.astype(str), y=bm["epa"], name=f"{qb_name} value (EPA per throw)", marker_color=RED,
+    fig.add_trace(go.Bar(x=bm.index.astype(str), y=bm["epa"], name=f"{qb_name} value (EPA per throw)", marker_color=ACCENT,
                          customdata=np.stack([bm["ir"] * 100, bm["n"]], axis=1),
                          hovertemplate="%{x}: %{y:+.3f} EPA, %{customdata[0]:.1f}% INT rate on %{customdata[1]:,.0f} throws<extra></extra>"))
     fig.add_trace(go.Bar(x=bl.index.astype(str), y=bl["epa"], name="League value", marker_color=GRAY))
     fig.add_trace(go.Scatter(x=bm.index.astype(str), y=bm["ir"] * 100, name=f"{qb_name} INT rate (%)", yaxis="y2",
-                             mode="lines+markers", line=dict(color=GOLD, width=3)))
-    fig.update_layout(title="Value vs interception rate by throw risk", barmode="group",
+                             mode="lines+markers", line=dict(color=COMPARE, width=3)))
+    riskiest_gap = bm["epa"].iloc[-1] - bl["epa"].iloc[-1]
+    fig.update_layout(title=f"On his riskiest throws, {qb_name} adds {riskiest_gap:+.3f} EPA per throw vs the league",
+                      barmode="group",
                       xaxis_title="Interception risk group", yaxis_title="EPA per throw (interceptions included)",
                       yaxis2=dict(title="INT rate (%)", overlaying="y", side="right", showgrid=False))
-    st.plotly_chart(style(fig, 400), width="stretch")
+    plot_chart(fig, 400)
     if qb_id in dqb.index:
         q = dqb.loc[qb_id]
         lg = drop.loc["All dropbacks"]
@@ -314,21 +332,30 @@ with tabs[1]:
         st.dataframe(table, hide_index=True, width="stretch", height=390)
     with right:
         fig = go.Figure()
-        for name, qid, color in [(qb_name, qb_id, RED), (pick2, id2, BLUE)]:
+        for name, qid, color in [(qb_name, qb_id, ACCENT), (pick2, id2, COMPARE)]:
             s = d[d["qb_id"] == qid].groupby("season").apply(summarize, include_groups=False).reset_index()
             fig.add_trace(go.Scatter(x=s["season"], y=s["ioe_per_100"], name=name, mode="lines+markers", line=dict(color=color, width=3)))
         fig.add_hline(y=0, line_color=GRAY)
-        fig.update_layout(title="INTs over expected per 100 throws, by season")
-        st.plotly_chart(style(fig, 390), width="stretch")
+        safer = qb_name if m["ioe_per_100"] < m2["ioe_per_100"] else pick2
+        fig.update_layout(title=f"{safer} has fewer INTs than expected per 100 throws "
+                                f"({m['ioe_per_100']:+.2f} vs {m2['ioe_per_100']:+.2f})",
+                          yaxis_title="INTs over expected per 100 throws")
+        plot_chart(fig, 390)
 
     # by depth
     fig = go.Figure()
-    for name, qid, color in [(qb_name, qb_id, RED), (pick2, id2, BLUE)]:
+    depth_rows = {}
+    for name, qid, color in [(qb_name, qb_id, ACCENT), (pick2, id2, COMPARE)]:
         dd = d[d["qb_id"] == qid].groupby("depth", observed=True).apply(summarize, include_groups=False).reset_index()
         fig.add_trace(go.Bar(x=dd["depth"].astype(str), y=dd["ioe_per_100"], name=name, marker_color=color))
+        depth_rows[name] = dd.set_index(dd["depth"].astype(str))["ioe_per_100"]
     fig.add_hline(y=0, line_color=GRAY)
-    fig.update_layout(title="INTs over expected per 100 throws, by throw depth (air yards)", barmode="group")
-    st.plotly_chart(style(fig), width="stretch")
+    gaps = (depth_rows[qb_name] - depth_rows[pick2]).dropna()
+    widest = gaps.abs().idxmax() if len(gaps) else None
+    title = (f"The biggest difference is on {widest} yard throws ({gaps[widest]:+.2f} per 100 for {qb_name})"
+             if widest else "INTs over expected per 100 throws, by throw depth")
+    fig.update_layout(title=title, barmode="group", xaxis_title="Air yards", yaxis_title="INTs over expected per 100 throws")
+    plot_chart(fig)
 
 # ---------- 3. throw explorer ----------
 with tabs[2]:
@@ -368,23 +395,31 @@ with tabs[2]:
     # risk distribution
     fig = go.Figure()
     fig.add_trace(go.Histogram(x=lg_ints["xint"] * 100, histnorm="percent", name="League INTs", marker_color=GRAY, opacity=0.6, xbins=dict(size=1)))
-    fig.add_trace(go.Histogram(x=me.loc[me["interception"] == 1, "xint"] * 100, histnorm="percent", name=qb_name, marker_color=RED, opacity=0.75, xbins=dict(size=1)))
-    fig.update_layout(barmode="overlay", title="How risky were the throws that got intercepted?",
+    fig.add_trace(go.Histogram(x=me.loc[me["interception"] == 1, "xint"] * 100, histnorm="percent", name=qb_name, marker_color=ACCENT, opacity=0.75, xbins=dict(size=1)))
+    low_share = (ints["xint"] < low_cut).mean() * 100
+    fig.update_layout(barmode="overlay",
+                      title=f"{low_share:.0f}% of {qb_name}'s interceptions came on low risk throws "
+                            f"(league {(lg_ints['xint'] < low_cut).mean() * 100:.0f}%)",
                       xaxis_title="Model INT risk on the throw (%)", yaxis_title="% of interceptions")
-    st.plotly_chart(style(fig), width="stretch")
+    plot_chart(fig)
 
 # ---------- 4. situations ----------
 with tabs[3]:
-    st.caption("Red = actual INT rate, gold = what the model expects for the same throws. Red taller than gold = more INTs than expected in that situation.")
+    st.caption("Blue = actual INT rate, gray = what the model expects for the same throws. "
+               "Blue taller than gray = more interceptions than expected in that situation.")
 
     def situation_chart(col, order, title):
         g = me.groupby(col, observed=True).apply(summarize, include_groups=False).reindex(order).dropna(subset=["throws"])
         fig = go.Figure()
-        fig.add_trace(go.Bar(x=g.index.astype(str), y=g["int_rate"], name="Actual", marker_color=RED,
+        fig.add_trace(go.Bar(x=g.index.astype(str), y=g["int_rate"], name="Actual", marker_color=ACCENT,
                              customdata=g["throws"], hovertemplate="%{x}: %{y:.2f}% on %{customdata:,.0f} throws<extra></extra>"))
-        fig.add_trace(go.Bar(x=g.index.astype(str), y=g["xint_rate"], name="Expected", marker_color=GOLD))
+        fig.add_trace(go.Bar(x=g.index.astype(str), y=g["xint_rate"], name="Expected", marker_color=EXPECTED))
+        gap = g["int_rate"] - g["xint_rate"]
+        worst = gap.abs().idxmax() if len(gap) else None
+        if worst is not None:
+            title = f"{title}: biggest difference is {worst} ({gap[worst]:+.2f} points vs expected)"
         fig.update_layout(title=title, barmode="group", yaxis_title="INT rate (%)")
-        return style(fig, 330)
+        return fig
 
     me = me.copy()
     me["down_lbl"] = me["down"].map({1: "1st", 2: "2nd", 3: "3rd", 4: "4th"})
@@ -395,12 +430,14 @@ with tabs[3]:
     me["time_lbl"] = np.where(me["half_seconds_remaining"] <= 120, "Last 2 min of half", "Rest of game")
 
     a, b2 = st.columns(2)
-    with a: st.plotly_chart(situation_chart("down_lbl", ["1st", "2nd", "3rd", "4th"], "By down"), width="stretch")
-    with b2: st.plotly_chart(situation_chart("score_lbl", ["Down 9+", "Down 1 to 8", "Tied", "Up 1 to 8", "Up 9+"], "By score"), width="stretch")
+    with a: plot_chart(situation_chart("down_lbl", ["1st", "2nd", "3rd", "4th"], "By down"), 330)
+    with b2: plot_chart(situation_chart("score_lbl", ["Down 9+", "Down 1 to 8", "Tied", "Up 1 to 8", "Up 9+"], "By score"), 330)
     a, b2 = st.columns(2)
-    with a: st.plotly_chart(situation_chart("pressure_lbl", ["Clean pocket", "Pressured"], "By pressure (2018 to 2025)"), width="stretch")
-    with b2: st.plotly_chart(situation_chart("cov_lbl", ["Man", "Zone"], "By coverage (2018 to 2025)"), width="stretch")
-    st.plotly_chart(situation_chart("time_lbl", ["Rest of game", "Last 2 min of half"], "By time"), width="stretch")
+    with a: plot_chart(situation_chart("pressure_lbl", ["Clean pocket", "Pressured"], "By pressure"), 330,
+                 note="Pressure data covers 2018 to 2025. " + SOURCE)
+    with b2: plot_chart(situation_chart("cov_lbl", ["Man", "Zone"], "By coverage"), 330,
+                  note="Coverage data covers 2018 to 2025. " + SOURCE)
+    plot_chart(situation_chart("time_lbl", ["Rest of game", "Last 2 min of half"], "By time"), 330)
 
 # ---------- 5. risk map ----------
 with tabs[4]:
@@ -421,6 +458,11 @@ with tabs[4]:
         n = g["throws"].unstack().reindex(index=depth_order, columns=loc_order)
         return z, n
 
+    zq, nq = grid(me)
+    if metric.startswith("INTs over"):
+        cell = zq.stack().idxmax()
+        st.markdown(f"#### {qb_name}'s most interception prone zone: {cell[0]} air yards, {cell[1]} "
+                    f"({zq.stack().max():+.2f} over expected per 100 throws)")
     left, right = st.columns(2)
     for col, data, title in [(left, me, qb_name), (right, d, "League")]:
         z, n = grid(data)
@@ -428,7 +470,7 @@ with tabs[4]:
         lim = np.nanmax(np.abs(z.values)) if diverging else None
         fig = go.Figure(go.Heatmap(
             z=z.values, x=["Left", "Middle", "Right"], y=depth_order,
-            colorscale=[[0, BLUE], [0.5, "#131D33"], [1, RED]] if diverging else [[0, "#131D33"], [1, RED]],
+            colorscale=[[0, GOOD], [0.5, PANEL], [1, BAD]] if diverging else [[0, PANEL], [1, ACCENT]],
             zmid=0 if diverging else None, zmin=-lim if diverging else None, zmax=lim if diverging else None,
             text=[[f"{v:+.2f}" if diverging else f"{v:.1f}" for v in row] for row in z.values],
             texttemplate="%{text}", textfont=dict(size=15), customdata=n.values,
@@ -436,7 +478,8 @@ with tabs[4]:
         fig.update_layout(title=title)
         fig.update_yaxes(title="Air yards")
         with col:
-            st.plotly_chart(style(fig, 420), width="stretch")
+            plot_chart(fig, 420, note="Green = fewer interceptions than expected, red = more. " + SOURCE
+                 if diverging else SOURCE)
 
 # ---------- 6. leaderboard ----------
 with tabs[5]:
@@ -446,15 +489,21 @@ with tabs[5]:
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=r["ioe_per_100"], y=r["epa"], mode="markers+text",
                              text=[q.split(" ")[-1] for q in r["qb"]], textposition="top center",
-                             textfont=dict(size=10, color="#8C98B3"),
+                             textfont=dict(size=10, color="#9AA1B2"),
                              marker=dict(size=[16 if s else 9 for s in r["selected"]],
-                                         color=[RED if s else BLUE for s in r["selected"]], opacity=0.85),
+                                         color=[ACCENT if s else COMPARE for s in r["selected"]], opacity=0.85),
                              customdata=np.stack([r["qb"], r["throws"], r["ints"], r["xints"]], axis=1),
                              hovertemplate="%{customdata[0]}<br>%{customdata[1]:,.0f} throws, %{customdata[2]:.0f} INTs vs %{customdata[3]:.1f} expected<extra></extra>"))
     fig.add_vline(x=0, line_color=GRAY, line_dash="dash")
-    fig.update_layout(title="Risk vs reward", xaxis_title="INTs over expected per 100 throws (left = safer)",
+    if qb_id in r.index:
+        epa_rk = int(r["epa"].rank(ascending=False)[qb_id])
+        lb_title = (f"{qb_name} ranks {int(r.loc[qb_id, 'rank'])} of {len(r)} in INTs over expected "
+                    f"and {epa_rk} of {len(r)} in EPA per throw")
+    else:
+        lb_title = "Interceptions over expected vs value per throw"
+    fig.update_layout(title=lb_title, xaxis_title="INTs over expected per 100 throws (left = safer)",
                       yaxis_title="EPA per throw (up = more value)", showlegend=False)
-    st.plotly_chart(style(fig, 520), width="stretch")
+    plot_chart(fig, 520)
 
     # bayesian forest plot
     bb = bayes.sort_values("multiplier")
@@ -463,14 +512,17 @@ with tabs[5]:
     pick["name"] = pick["qb_id"].map(names_map).fillna(pick["qb"])
     fig = go.Figure(go.Scatter(
         x=pick["multiplier"], y=pick["name"], mode="markers",
-        marker=dict(size=10, color=[RED if i == qb_id else BLUE for i in pick["qb_id"]]),
+        marker=dict(size=10, color=[ACCENT if i == qb_id else COMPARE for i in pick["qb_id"]]),
         error_x=dict(type="data", symmetric=False, array=pick["high_90"] - pick["multiplier"],
                      arrayminus=pick["multiplier"] - pick["low_90"], color="#55627D"),
         hovertemplate="%{y}: %{x:.2f}<extra></extra>"))
     fig.add_vline(x=1, line_color=GRAY, line_dash="dash")
-    fig.update_layout(title="Bayesian INT multiplier with 90% intervals (best 12, worst 8, and selected QB)",
+    n_safer = int((bayes["high_90"] < 1).sum())
+    n_worse = int((bayes["low_90"] > 1).sum())
+    fig.update_layout(title=f"Only {n_safer} of {len(bayes)} QBs are clearly safer than expected and {n_worse} clearly worse "
+                            f"(90% interval excludes 1.00)",
                       xaxis_title="INT multiplier vs expected (left = safer)")
-    st.plotly_chart(style(fig, 620), width="stretch")
+    plot_chart(fig, 620, note="Best 12, worst 8 and the selected QB, with 90% intervals. " + SOURCE)
 
     st.subheader("Charting check leaderboard (2022 to 2026)")
     cb = chart[["rank", "qb", "throws", "int_worthy", "int_worthy_rate", "expected_worthy", "worthy_over_expected", "adj_p_value", "worthy_caught_pct"]].copy()
@@ -523,13 +575,16 @@ a QB's throws gives his **expected interceptions**. Actual minus expected is **i
         mt["auc"] = mt["auc"].map(lambda v: "n/a" if v == 0.5 else f"{v:.3f}")
         mt.columns = ["Model", "AUC", "Brier score", "Expected INTs", "Actual INTs"]
         st.markdown("#### Test set results (2025 and 2026)")
-        st.dataframe(mt.round(1), hide_index=True, width="stretch")
+        st.dataframe(mt.round({"Brier score": 4, "Expected INTs": 1, "Actual INTs": 0}), hide_index=True, width="stretch")
 
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=[0, 8], y=[0, 8], mode="lines", line=dict(color=GRAY, dash="dash"), name="Perfect"))
-        fig.add_trace(go.Scatter(x=cal["pred"], y=cal["actual"], mode="lines+markers", line=dict(color=RED, width=3), name="XGBoost"))
-        fig.update_layout(title="Calibration: predicted vs actual INT rate (%)", xaxis_title="Predicted", yaxis_title="Actual")
-        st.plotly_chart(style(fig, 330), width="stretch")
+        fig.add_trace(go.Scatter(x=cal["pred"], y=cal["actual"], mode="lines+markers", line=dict(color=ACCENT, width=3), name="XGBoost"))
+        top_bin = cal.iloc[-1]
+        cal_title = ("Well calibrated; the riskiest throws are slightly overpredicted"
+                     if top_bin["actual"] < top_bin["pred"] else "Well calibrated across risk levels")
+        fig.update_layout(title=cal_title, xaxis_title="Predicted INT rate (%)", yaxis_title="Actual INT rate (%)")
+        plot_chart(fig, 330, note="Test seasons 2025 and 2026. " + SOURCE)
 
         nice = {"air_yards": "Air yards", "air_sq": "Air yards (squared)", "loc_middle": "Thrown to middle",
                 "down": "Down", "time_to_throw": "Time to throw", "pressure": "Pressure", "ydstogo": "Yards to go",
@@ -539,6 +594,7 @@ a QB's throws gives his **expected interceptions**. Actual minus expected is **i
                 "no_huddle": "No huddle"}
         st.markdown("#### Is it a skill or luck? (year to year correlation)")
         stt = stab[["metric", "year_to_year_r", "p_value", "pairs"]].round(3)
+        stt["p_value"] = [("<0.001" if v < 0.001 else f"{v:.3f}") for v in stab["p_value"]]
         stt.columns = ["Metric", "Correlation (r)", "p-value", "QB season pairs"]
         st.dataframe(stt, hide_index=True, width="stretch")
         st.caption("INTs over expected barely repeats from season to season, so single seasons are mostly luck. "
@@ -558,6 +614,12 @@ a QB's throws gives his **expected interceptions**. Actual minus expected is **i
 
         sh = shap.head(10).iloc[::-1]
         fig = go.Figure(go.Bar(x=sh["mean_abs_shap"], y=[nice.get(f, f.replace("cov_", "Coverage: ")) for f in sh.iloc[:, 0]],
-                               orientation="h", marker_color=BLUE))
-        fig.update_layout(title="What drives INT risk (mean |SHAP|, pressure and coverage model)")
-        st.plotly_chart(style(fig, 380), width="stretch")
+                               orientation="h", marker_color=ACCENT))
+        top_feat = nice.get(shap.iloc[0, 0], shap.iloc[0, 0])
+        fig.update_layout(title=f"{top_feat} drives interception risk the most", xaxis_title="Mean |SHAP value|")
+        plot_chart(fig, 380, note="Pressure and coverage model, 2018 to 2025. " + SOURCE)
+
+st.divider()
+st.caption("Data: nflverse play by play, 2018 to 2026, with FTN charting from 2022. "
+           "Model: XGBoost expected interception probability, 5 fold cross validation grouped by game. "
+           "Built by Ayaan Zaheer · [Source code on GitHub](https://github.com/ayaanzaheer/qb-interception-analysis)")
