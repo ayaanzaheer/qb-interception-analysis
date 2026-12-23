@@ -1,8 +1,8 @@
 # Is Josh Allen's Interception Problem Real?
 
-[![Live demo](https://img.shields.io/badge/Live_demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://qb-interceptions.streamlit.app/) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![SQL](https://img.shields.io/badge/SQL_%28DuckDB%29-FFF000?logo=duckdb&logoColor=black) ![pandas](https://img.shields.io/badge/pandas-150458?logo=pandas&logoColor=white) ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white) ![XGBoost](https://img.shields.io/badge/XGBoost-337AB7) ![Tableau](https://img.shields.io/badge/Tableau-E97627?logo=tableau&logoColor=white)
+[![Live demo](https://img.shields.io/badge/Live_demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://qb-interceptions.streamlit.app/) ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white) ![SQL](https://img.shields.io/badge/SQL_%28DuckDB%29-FFF000?logo=duckdb&logoColor=black) ![pandas](https://img.shields.io/badge/pandas-150458?logo=pandas&logoColor=white) ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?logo=scikitlearn&logoColor=white) ![XGBoost](https://img.shields.io/badge/XGBoost-337AB7)
 
-Josh Allen has a reputation for risky throws. This project asks a fairer question: **given the throws he attempts, does he throw more interceptions than an average NFL quarterback would?** I built an interception probability model on all 164,719 NFL passes from 2018 to 2026 and ranked 41 quarterbacks by **interceptions over expected**.
+Josh Allen has a reputation for risky throws. This project asks a fairer question: **given the throws he attempts, does he throw more interceptions than an average NFL quarterback would?** I built an interception probability model on all 164,719 NFL passes from 2018 to 2026 and ranked the 41 quarterbacks with 1,500+ throws by **interceptions over expected**. A Bayesian model then rates all 94 quarterbacks with 300+ throws.
 
 **Live dashboard (works for any QB):** [qb-interceptions.streamlit.app](https://qb-interceptions.streamlit.app/)
 
@@ -13,7 +13,7 @@ Josh Allen has a reputation for risky throws. This project asks a fairer questio
 | Measure | Josh Allen | What it says |
 | --- | --- | --- |
 | Interceptions vs expected (2018 to 2026) | 114 vs 114.1 | Exactly average for his throws |
-| Bayesian INT rating | 1.00 (90% interval 0.87 to 1.13) | Average |
+| Bayesian INT rating | 1.00 (90% interval 0.87 to 1.13) | Average, 42nd of 94 QBs |
 | "Interception worthy" throws, adjusted for risk (2022 to 2026) | 116 vs 107.2 expected, p = 0.38 | Leans worse, within normal variation |
 | EPA per throw | 0.192, 10th of 41 | His aggressiveness creates value |
 
@@ -31,14 +31,4 @@ Josh Allen has a reputation for risky throws. This project asks a fairer questio
 
 Full methods, every robustness check and the complete limitations are in [docs/methodology.md](docs/methodology.md).
 
-## Run it
-
-```
-pip install -r requirements.txt jupyter
-python src/download_data.py && python src/build_dataset.py
-# run notebooks/01_explore, 02_model, 03_deep_dive in order, then:
-python src/export_dashboard_data.py
-streamlit run app.py
-```
-
-`src/` holds the data and check scripts, `notebooks/` the analysis, `results/` the model outputs, and `tableau/` the exported data for the Tableau version.
+To run it yourself, see the [full run order](docs/methodology.md#full-run-order). `src/` holds the data and check scripts, `notebooks/` the analysis, and `results/` the model outputs.
