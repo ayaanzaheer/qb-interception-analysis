@@ -10,31 +10,19 @@ st.set_page_config(page_title="QB Interceptions Over Expected", layout="wide")
 
 # colors used in every chart: one accent for the selected QB, neutrals for everything else,
 # and muted red / green only for more / fewer interceptions than expected
-ACCENT = "#5B8DEF"
-COMPARE = "#A3AABB"
-EXPECTED = "#7D8597"
-GRAY = "#5C6475"
-BAD = "#D9776B"
-GOOD = "#6FBF8E"
-PANEL = "#161A23"
+ACCENT = "#5C9DED"
+COMPARE = "#C4C2BC"
+EXPECTED = "#8B8A86"
+GRAY = "#65645F"
+BAD = "#E07F72"
+GOOD = "#6CBF8B"
+PANEL = "#2A2A2A"
 SOURCE = "Source: nflverse play by play, 2018 to 2026 (through Dec 20, 2026)."
 ALLEN_ID = "00-0034857"
 
 # ---------- styling ----------
-st.markdown("""
-<style>
-.block-container {padding-top: 2rem; max-width: 1350px;}
-h1 {font-size: 2rem !important; font-weight: 700 !important;}
-h3, h4 {font-size: 1.15rem !important; font-weight: 600 !important;}
-.card {background: #161A23; border: 1px solid #262B38; border-radius: 6px; padding: 14px 16px; min-height: 120px;}
-.card .label {color: #9AA1B2; font-size: 0.9rem;}
-.card .value {font-size: 2rem; font-weight: 600; margin-top: 2px;}
-.card .sub {color: #9AA1B2; font-size: 0.9rem; margin-top: 2px;}
-.good {color: #6FBF8E;} .bad {color: #D9776B;} .neutral {color: #E6E8EE;}
-.verdict {border: 1px solid #262B38; border-left: 3px solid #5B8DEF; border-radius: 6px; padding: 12px 16px; margin: 8px 0 4px 0; font-size: 1rem;}
-.subtitle {color: #9AA1B2; font-size: 1rem; margin-top: -10px;}
-</style>
-""", unsafe_allow_html=True)
+with open("assets/style.css") as f:
+    st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
 
 def card(label, value, sub="", tone="neutral"):
@@ -48,10 +36,11 @@ def style(fig, height=380):
     # shared chart look
     fig.update_layout(template="plotly_dark", height=height, paper_bgcolor="rgba(0,0,0,0)",
                       plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=10, r=10, t=45, b=10),
-                      font=dict(size=13), legend=dict(orientation="h", y=-0.15, x=0))
-    fig.update_xaxes(gridcolor="#262B38", zerolinecolor="#262B38")
-    fig.update_yaxes(gridcolor="#262B38", zerolinecolor="#262B38")
-    fig.update_layout(title_font=dict(size=15))
+                      font=dict(size=13, color="#A3A29E",
+                                family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif"), legend=dict(orientation="h", y=-0.24, x=0))
+    fig.update_xaxes(gridcolor="#333333", zerolinecolor="#333333")
+    fig.update_yaxes(gridcolor="#333333", zerolinecolor="#333333")
+    fig.update_layout(title_font=dict(size=15, color="#E8E8E6"))
     return fig
 
 
@@ -105,7 +94,8 @@ def per_qb(d):
 
 
 # ---------- sidebar ----------
-st.sidebar.markdown("### Filters")
+st.sidebar.markdown('<div class="side-title">QB Interceptions Over Expected</div>'
+                    '<div class="side-label">Filters</div>', unsafe_allow_html=True)
 qb_list = throws.groupby(["qb_id", "qb"]).size().reset_index(name="n").sort_values("n", ascending=False)
 qb_list = qb_list[qb_list["n"] >= 100]
 labels = qb_list["qb"].tolist()
@@ -134,11 +124,18 @@ me = d[d["qb_id"] == qb_id]
 m = summarize(me)
 
 # ---------- header ----------
+st.markdown('<div class="page-icon"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 41C4 23 23 4 41 7C44 25 25 44 7 41Z"/><path d="M18 30L30 18M19 24l5 5M24 19l5 5M8 30l10 10M30 8l10 10"/></svg></div>', unsafe_allow_html=True)
 st.title("Is Josh Allen's Interception Problem Real?")
 st.markdown(f'<div class="subtitle">An expected interceptions model on {len(throws):,} NFL passes. '
             'Every throw gets the probability an average QB would be intercepted on it, '
-            'given depth, pressure, down, distance, score, and time.</div>', unsafe_allow_html=True)
-st.write("")
+            'given depth, pressure, down, distance, score, and time.</div>'
+            '<div class="props">'
+            '<div class="row"><div class="k">Data</div><div class="v">nflverse play by play, 2018 to 2026</div></div>'
+            '<div class="row"><div class="k">Model</div><div class="v">XGBoost, 5 fold cross validation</div></div>'
+            '<div class="row"><div class="k">Built by</div><div class="v">Ayaan Zaheer</div></div>'
+            '<div class="row"><div class="k">Code</div><div class="v">'
+            '<a href="https://github.com/ayaanzaheer/qb-interception-analysis">GitHub repository</a></div></div>'
+            '</div>', unsafe_allow_html=True)
 
 tabs = st.tabs(["Overview", "Compare QBs", "Throw explorer", "Situations", "Risk map", "Leaderboard", "Methodology"])
 
@@ -162,7 +159,7 @@ with tabs[0]:
     with c[2]: card("Expected INTs", f"{m['xints']:.1f}", f"{m['xint_rate']:.2f}% of throws")
     with c[3]: card("INTs over expected", f"{m['ioe']:+.1f}", f"p = {m['p_value']:.3f}",
                     "good" if m["ioe"] < 0 else "bad")
-    with c[4]: card("INT rank", rank_txt, "1 = fewest vs expected (rough, see Bayesian rating)")
+    with c[4]: card("INT rank", rank_txt, "1 = fewest vs expected (rough)")
     with c[5]: card("EPA per throw", f"{m['epa']:.3f}", f"rank {epa_rank} of {len(ranked)}" if epa_rank else "")
 
     # plain English verdict
@@ -175,7 +172,7 @@ with tabs[0]:
                    f"The gap is within normal luck (p = {m['p_value']:.3f}), so his interception total is "
                    f"about what an average QB would throw in the same situations. The model can't judge throw quality; "
                    f"see the charting check below.")
-    st.markdown(f'<div class="verdict">{verdict}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="callout">{verdict}</div>', unsafe_allow_html=True)
 
     # where the INTs come from: deep throws vs everything else
     deep = me[me["air_yards"] >= 20]
@@ -327,7 +324,7 @@ with tabs[1]:
                           qb_name: [r[2].format(m[r[1]]) for r in rows],
                           pick2: [r[2].format(m2[r[1]]) for r in rows],
                           "League": [r[2].format(league[r[1]]) if r[1] not in ("throws", "ints", "xints", "ioe", "p_value") else "" for r in rows]})
-    left, right = st.columns([1, 1.3])
+    left, right = st.columns([1.15, 1.2])
     with left:
         st.dataframe(table, hide_index=True, width="stretch", height=390)
     with right:
@@ -476,7 +473,7 @@ with tabs[4]:
             texttemplate="%{text}", textfont=dict(size=15), customdata=n.values,
             hovertemplate="%{y}, %{x}: %{z:.2f} (%{customdata:,.0f} throws)<extra></extra>", showscale=False))
         fig.update_layout(title=title)
-        fig.update_yaxes(title="Air yards")
+        fig.update_yaxes(title="Air yards", autorange="reversed")   # deep throws at the top
         with col:
             plot_chart(fig, 420, note="Green = fewer interceptions than expected, red = more. " + SOURCE
                  if diverging else SOURCE)
@@ -489,7 +486,7 @@ with tabs[5]:
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=r["ioe_per_100"], y=r["epa"], mode="markers+text",
                              text=[q.split(" ")[-1] for q in r["qb"]], textposition="top center",
-                             textfont=dict(size=10, color="#9AA1B2"),
+                             textfont=dict(size=10, color="#A3A29E"),
                              marker=dict(size=[16 if s else 9 for s in r["selected"]],
                                          color=[ACCENT if s else COMPARE for s in r["selected"]], opacity=0.85),
                              customdata=np.stack([r["qb"], r["throws"], r["ints"], r["xints"]], axis=1),
@@ -514,7 +511,7 @@ with tabs[5]:
         x=pick["multiplier"], y=pick["name"], mode="markers",
         marker=dict(size=10, color=[ACCENT if i == qb_id else COMPARE for i in pick["qb_id"]]),
         error_x=dict(type="data", symmetric=False, array=pick["high_90"] - pick["multiplier"],
-                     arrayminus=pick["multiplier"] - pick["low_90"], color="#55627D"),
+                     arrayminus=pick["multiplier"] - pick["low_90"], color="#6E6D69"),
         hovertemplate="%{y}: %{x:.2f}<extra></extra>"))
     fig.add_vline(x=1, line_color=GRAY, line_dash="dash")
     n_safer = int((bayes["high_90"] < 1).sum())

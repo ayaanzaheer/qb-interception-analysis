@@ -1,7 +1,13 @@
 [theme]
 base = "dark"
-primaryColor = "#5B8DEF"
-backgroundColor = "#0E1117"
-secondaryBackgroundColor = "#161A23"
-textColor = "#E6E8EE"
-font = "sans serif"
+primaryColor = "#5C9DED"
+backgroundColor = "#191919"
+secondaryBackgroundColor = "#252525"
+textColor = "#E8E8E6"
+borderColor = "#373737"
+baseRadius = "6px"
+dataframeBorderColor = "#2F2F2F"
+dataframeHeaderBackgroundColor = "#202020"
+
+[browser]
+gatherUsageStats = false
