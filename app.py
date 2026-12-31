@@ -470,6 +470,8 @@ with tabs[3]:
                "Yellow taller than gray = more interceptions than expected in that situation.")
 
     def situation_chart(col, order, title):
+        if me[col].notna().sum() == 0:   # e.g. rookies: pressure and coverage data stop in 2025
+            return go.Figure().update_layout(title=f"{title}: no data for {qb_name} in these seasons")
         g = me.groupby(col, observed=True).apply(summarize, include_groups=False).reindex(order).dropna(subset=["throws"])
         fig = go.Figure()
         fig.add_trace(go.Bar(x=g.index.astype(str), y=g["int_rate"], name="Actual", marker_color=ACCENT,
