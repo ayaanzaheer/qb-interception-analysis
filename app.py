@@ -52,6 +52,8 @@ def plot_chart(fig, height=380, note=SOURCE):
     title = fig.layout.title.text
     if title:
         st.markdown(f'<p class="chart-title">{title}</p>', unsafe_allow_html=True)
+    if not fig.data:   # nothing to draw, the title already says why
+        return
     fig.update_layout(title=None)
     st.plotly_chart(style(fig, height), width="stretch")
     st.caption(note)
