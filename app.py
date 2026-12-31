@@ -10,7 +10,7 @@ st.set_page_config(page_title="QB Interceptions Over Expected", layout="wide")
 
 # colors used in every chart: one accent for the selected QB, neutrals for everything else,
 # and muted red / green only for more / fewer interceptions than expected
-ACCENT = "#5C9DED"
+ACCENT = "#F0C43A"   # penalty flag yellow
 COMPARE = "#C4C2BC"
 EXPECTED = "#8B8A86"
 GRAY = "#65645F"
@@ -26,26 +26,33 @@ with open("assets/style.css") as f:
 
 
 def card(label, value, sub="", tone="neutral"):
-    # one stat card
-    st.markdown(f'<div class="card"><div class="label">{label}</div>'
-                f'<div class="value {tone}">{value}</div><div class="sub">{sub}</div></div>',
-                unsafe_allow_html=True)
+    # one cell of a stat strip
+    return (f'<div class="card"><div class="label">{label}</div>'
+                f'<div class="value {tone}">{value}</div><div class="sub">{sub}</div></div>')
+
+
+def stats_row(*cards):
+    # several stats in one panel, split by thin lines
+    st.markdown(f'<div class="stats" style="--n:{len(cards)}">{"".join(cards)}</div>', unsafe_allow_html=True)
 
 
 def style(fig, height=380):
     # shared chart look
     fig.update_layout(template="plotly_dark", height=height, paper_bgcolor="rgba(0,0,0,0)",
-                      plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=10, r=10, t=45, b=10),
+                      plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=10, r=10, t=12, b=10),
                       font=dict(size=13, color="#A3A29E",
-                                family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif"), legend=dict(orientation="h", y=-0.24, x=0))
-    fig.update_xaxes(gridcolor="#333333", zerolinecolor="#333333")
-    fig.update_yaxes(gridcolor="#333333", zerolinecolor="#333333")
-    fig.update_layout(title_font=dict(size=15, color="#E8E8E6"))
+                                family="Archivo, Helvetica, Arial, sans-serif"), legend=dict(orientation="h", y=-0.24, x=0))
+    fig.update_xaxes(gridcolor="#353834", zerolinecolor="#353834")
+    fig.update_yaxes(gridcolor="#353834", zerolinecolor="#353834")
     return fig
 
 
 def plot_chart(fig, height=380, note=SOURCE):
-    # plot a chart with the shared look and a source note under it
+    # plot a chart with the shared look, its title above (so it wraps on phones) and a source note under it
+    title = fig.layout.title.text
+    if title:
+        st.markdown(f'<p class="chart-title">{title}</p>', unsafe_allow_html=True)
+    fig.update_layout(title=None)
     st.plotly_chart(style(fig, height), width="stretch")
     st.caption(note)
 
@@ -121,58 +128,107 @@ qbs = per_qb(d)
 ranked = qbs[qbs["throws"] >= min_throws].sort_values("ioe_per_100").copy()
 ranked["rank"] = range(1, len(ranked) + 1)
 me = d[d["qb_id"] == qb_id]
+if me.empty:
+    st.info(f"{qb_name} has no throws from {years[0]} to {years[1]}. Widen the Seasons filter to see him.")
+    st.stop()
 m = summarize(me)
 
-# ---------- header ----------
-st.markdown('<div class="page-icon"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 41C4 23 23 4 41 7C44 25 25 44 7 41Z"/><path d="M18 30L30 18M19 24l5 5M24 19l5 5M8 30l10 10M30 8l10 10"/></svg></div>', unsafe_allow_html=True)
-st.title("Is Josh Allen's Interception Problem Real?")
-st.markdown(f'<div class="subtitle">An expected interceptions model on {len(throws):,} NFL passes. '
-            'Every throw gets the probability an average QB would be intercepted on it, '
-            'given depth, pressure, down, distance, score, and time.</div>'
+# ---------- header: the question, the answer, then every interception on a field ----------
+if m["p_value"] < 0.05:
+    word = "fewer" if m["ioe"] < 0 else "more"
+    verdict = (f"{qb_name} threw <b>{abs(m['ioe']):.1f} {word}</b> interceptions than an average QB "
+               f"would on the same throws. That gap is statistically significant (p = {m['p_value']:.3f}).")
+else:
+    verdict = (f"{qb_name} threw <b>{int(m['ints'])} interceptions vs {m['xints']:.1f} expected</b>. "
+               f"The gap is within normal luck (p = {m['p_value']:.3f}), so his interception total is "
+               f"about what an average QB would throw in the same situations. The model can't judge throw quality; "
+               f"see the charting check in the Overview tab.")
+question = ("Is Josh Allen's Interception Problem Real?" if qb_id == ALLEN_ID
+            else f"Does {qb_name} Throw More Interceptions Than Expected?")
+st.markdown(f'<div class="head"><div><h1>{question}</h1><p class="verdict">{verdict}</p></div>'
             '<div class="props">'
             '<div class="row"><div class="k">Data</div><div class="v">nflverse play by play, 2018 to 2026</div></div>'
             '<div class="row"><div class="k">Model</div><div class="v">XGBoost, 5 fold cross validation</div></div>'
             '<div class="row"><div class="k">Built by</div><div class="v">Ayaan Zaheer</div></div>'
             '<div class="row"><div class="k">Code</div><div class="v">'
             '<a href="https://github.com/ayaanzaheer/qb-interception-analysis">GitHub repository</a></div></div>'
-            '</div>', unsafe_allow_html=True)
+            '</div></div>', unsafe_allow_html=True)
+
+LOW_CUT = 0.015   # under 1.5% = a low risk throw
+
+
+def field_chart(picks):
+    # one line per interception, from the line of scrimmage to where the pass ended
+    picks = picks.sort_values(["season", "game_date"], ascending=[False, False]).copy()
+    picks["start"] = 100 - picks["yardline_100"]
+    picks["end"] = picks["start"] + picks["air_yards"]
+    # one row per interception, with a small gap between seasons
+    new_season = picks["season"].ne(picks["season"].shift()).cumsum()
+    picks["row"] = np.arange(len(picks)) + 2.5 * new_season
+    top = picks["row"].max() + 2.5
+
+    fig = go.Figure()
+    # turf: a stripe every 10 yards, darker end zones, yard lines and numbers
+    for i, x0 in enumerate(range(0, 100, 10)):
+        fig.add_shape(type="rect", x0=x0, x1=x0 + 10, y0=0, y1=top, layer="below", line_width=0,
+                      fillcolor="#1F3D2D" if i % 2 else "#1B3728")
+    for x0 in (-10, 100):
+        fig.add_shape(type="rect", x0=x0, x1=x0 + 10, y0=0, y1=top, layer="below", line_width=0, fillcolor="#142A1F")
+    for x in range(0, 101, 10):
+        fig.add_shape(type="line", x0=x, x1=x, y0=0, y1=top, layer="below",
+                      line=dict(color="rgba(255,255,255,0.22)", width=2 if x in (0, 100) else 1))
+
+    for low, color, name in [(False, "rgba(236,235,230,0.62)", "Higher risk throw"),
+                             (True, ACCENT, "Low risk throw (under 1.5%)")]:
+        p = picks[(picks["xint"] < LOW_CUT) == low]
+        xs = np.column_stack([p["start"], p["end"], np.full(len(p), np.nan)]).ravel()
+        ys = np.column_stack([p["row"], p["row"], np.full(len(p), np.nan)]).ravel()
+        fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color=color, width=1.6),
+                                 hoverinfo="skip", showlegend=False))
+        fig.add_trace(go.Scatter(
+            x=p["end"], y=p["row"], mode="markers", name=name, marker=dict(color=color, size=6),
+            customdata=np.column_stack([p["game_date"], p["opponent"], p["air_yards"], p["xint"] * 100]),
+            hovertemplate="%{customdata[0]} vs %{customdata[1]}<br>%{customdata[2]:.0f} air yards, "
+                          "%{customdata[3]:.1f}% INT risk<extra></extra>"))
+    mid = picks.groupby("season")["row"].mean()
+    style(fig, 520)
+    fig.update_layout(margin=dict(l=0, r=0, t=34, b=0), hovermode="closest",
+                      legend=dict(orientation="h", x=0, y=1.0, yanchor="bottom", font=dict(color="#ECEBE6")))
+    fig.update_xaxes(range=[-10, 110], tickvals=list(range(10, 100, 10)), fixedrange=True,
+                     ticktext=["10", "20", "30", "40", "50", "40", "30", "20", "10"],
+                     showgrid=False, zeroline=False, tickfont=dict(size=15, color="#ECEBE6"))
+    fig.update_yaxes(range=[0, top], tickvals=mid.tolist(), ticktext=[str(x) for x in mid.index], fixedrange=True,
+                     showgrid=False, zeroline=False, tickfont=dict(size=13, color="#ECEBE6"))
+    return fig
+
+
+picks = me[me["interception"] == 1]
+if len(picks):
+    low_risk = int((picks["xint"] < LOW_CUT).sum())
+    st.markdown(f'<h2 class="field-title">{low_risk} of his {len(picks)} interceptions came on low risk throws</h2>',
+                unsafe_allow_html=True)
+    st.plotly_chart(field_chart(picks), width="stretch", config={"displayModeBar": False})
+    st.caption("Each line is one interception, from the line of scrimmage to the dot where the pass ended. "
+               f"His offense moves left to right. Risk is the chance an average QB is intercepted on that throw, "
+               f"from a model of {len(throws):,} NFL passes that uses depth, pressure, down, distance, score, and time. "
+               + SOURCE)
 
 tabs = st.tabs(["Overview", "Compare QBs", "Throw explorer", "Situations", "Risk map", "Leaderboard", "Methodology"])
 
 # ---------- 1. overview ----------
 with tabs[0]:
-    with st.expander("Limitations"):
-        st.markdown("""
-1. **It can't see why a throw went wrong.** There's no public tracking data on how open the receiver was, where the ball was placed, or the play call. A bad read, a bad throw, a wrong route, and a great defensive play all look the same.
-2. **"Interception worthy" charting is human judgment.** People watching film decide if a throw should have been picked. It's the best public measure of throw quality, but charters can disagree, and it only starts in 2022.
-3. **"Expected" is based on the throws he chose to make.** Throw depth, direction, and getting hit are partly the QB's own choices, so "average for his throws" is not proof those were good choices.
-4. **Single seasons are mostly noise.** Beating your expected INTs one year barely predicts the next (correlation 0.13). Trust multi season totals.
-5. **Many splits are shown here.** After correcting for multiple tests, none of Josh Allen's results are statistically significant.
-""")
     in_rank = qb_id in ranked.index
     rank_txt = f"{int(ranked.loc[qb_id, 'rank'])} of {len(ranked)}" if in_rank else "Below min throws"
     epa_rank = int(ranked["epa"].rank(ascending=False)[qb_id]) if in_rank else None
 
-    c = st.columns(6)
-    with c[0]: card("Throws", f"{int(m['throws']):,}", f"{years[0]} to {years[1]}")
-    with c[1]: card("Interceptions", f"{int(m['ints'])}", f"{m['int_rate']:.2f}% of throws")
-    with c[2]: card("Expected INTs", f"{m['xints']:.1f}", f"{m['xint_rate']:.2f}% of throws")
-    with c[3]: card("INTs over expected", f"{m['ioe']:+.1f}", f"p = {m['p_value']:.3f}",
-                    "good" if m["ioe"] < 0 else "bad")
-    with c[4]: card("INT rank", rank_txt, "1 = fewest vs expected (rough)")
-    with c[5]: card("EPA per throw", f"{m['epa']:.3f}", f"rank {epa_rank} of {len(ranked)}" if epa_rank else "")
-
-    # plain English verdict
-    if m["p_value"] < 0.05:
-        word = "fewer" if m["ioe"] < 0 else "more"
-        verdict = (f"<b>{qb_name}</b> threw <b>{abs(m['ioe']):.1f} {word}</b> interceptions than an average QB "
-                   f"would on the same throws. That gap is statistically significant (p = {m['p_value']:.3f}).")
-    else:
-        verdict = (f"<b>{qb_name}</b> threw {int(m['ints'])} interceptions vs {m['xints']:.1f} expected. "
-                   f"The gap is within normal luck (p = {m['p_value']:.3f}), so his interception total is "
-                   f"about what an average QB would throw in the same situations. The model can't judge throw quality; "
-                   f"see the charting check below.")
-    st.markdown(f'<div class="callout">{verdict}</div>', unsafe_allow_html=True)
+    stats_row(
+        card("Throws", f"{int(m['throws']):,}", f"{years[0]} to {years[1]}"),
+        card("Interceptions", f"{int(m['ints'])}", f"{m['int_rate']:.2f}% of throws"),
+        card("Expected INTs", f"{m['xints']:.1f}", f"{m['xint_rate']:.2f}% of throws"),
+        card("INTs over expected", f"{m['ioe']:+.1f}", f"p = {m['p_value']:.3f}",
+             "good" if m["ioe"] < 0 else "bad"),
+        card("INT rank", rank_txt, "1 = fewest vs expected (rough)"),
+        card("EPA per throw", f"{m['epa']:.3f}", f"rank {epa_rank} of {len(ranked)}" if epa_rank else ""))
 
     # where the INTs come from: deep throws vs everything else
     deep = me[me["air_yards"] >= 20]
@@ -180,14 +236,14 @@ with tabs[0]:
     md, ms = summarize(deep), summarize(short)
     share = len(deep) / len(me) * 100 if len(me) else 0
     lg_share = (d["air_yards"] >= 20).mean() * 100
-    c = st.columns(3)
-    with c[0]: card("Deep throw share (20+ air yards)", f"{share:.1f}%", f"league {lg_share:.1f}%")
-    with c[1]: card("Deep throws: INTs over expected", f"{md['ioe']:+.1f}",
-                    f"{int(md['ints'])} vs {md['xints']:.1f} expected (p = {md['p_value']:.2f})",
-                    "good" if md["ioe"] < 0 else "bad")
-    with c[2]: card("Under 20 yards: INTs over expected", f"{ms['ioe']:+.1f}",
-                    f"{int(ms['ints'])} vs {ms['xints']:.1f} expected (p = {ms['p_value']:.2f})",
-                    "good" if ms["ioe"] < 0 else "bad")
+    stats_row(
+        card("Deep throw share (20+ air yards)", f"{share:.1f}%", f"league {lg_share:.1f}%"),
+        card("Deep throws: INTs over expected", f"{md['ioe']:+.1f}",
+             f"{int(md['ints'])} vs {md['xints']:.1f} expected (p = {md['p_value']:.2f})",
+             "good" if md["ioe"] < 0 else "bad"),
+        card("Under 20 yards: INTs over expected", f"{ms['ioe']:+.1f}",
+             f"{int(ms['ints'])} vs {ms['xints']:.1f} expected (p = {ms['p_value']:.2f})",
+             "good" if ms["ioe"] < 0 else "bad"))
     st.write("")
 
     left, right = st.columns(2)
@@ -231,18 +287,18 @@ with tabs[0]:
     safe_lg = d[d["xint"] < cuts[3]]
     int_cost = me.loc[me["interception"] == 1, "epa"].mean()
     lg_int_cost = d.loc[d["interception"] == 1, "epa"].mean()
-    c = st.columns(4)
-    with c[0]: card("Riskiest 20% of throws", f"{len(risky_me) / max(len(me), 1) * 100:.1f}%",
-                    "share of his throws (league 20%)")
-    with c[1]: card("Value on riskiest throws", f"{risky_me['epa'].mean():+.3f}",
-                    f"EPA per throw, league {risky_lg['epa'].mean():+.3f}",
-                    "good" if risky_me["epa"].mean() > risky_lg["epa"].mean() else "bad")
-    with c[2]: card("Value on all other throws", f"{safe_me['epa'].mean():+.3f}",
-                    f"EPA per throw, league {safe_lg['epa'].mean():+.3f}",
-                    "good" if safe_me["epa"].mean() > safe_lg["epa"].mean() else "bad")
-    with c[3]: card("Cost of each interception", f"{int_cost:.2f}",
-                    f"EPA, league {lg_int_cost:.2f} (closer to 0 = cheaper)",
-                    "good" if int_cost > lg_int_cost else "bad")
+    stats_row(
+        card("Riskiest 20% of throws", f"{len(risky_me) / max(len(me), 1) * 100:.1f}%",
+             "share of his throws (league 20%)"),
+        card("Value on riskiest throws", f"{risky_me['epa'].mean():+.3f}",
+             f"EPA per throw, league {risky_lg['epa'].mean():+.3f}",
+             "good" if risky_me["epa"].mean() > risky_lg["epa"].mean() else "bad"),
+        card("Value on all other throws", f"{safe_me['epa'].mean():+.3f}",
+             f"EPA per throw, league {safe_lg['epa'].mean():+.3f}",
+             "good" if safe_me["epa"].mean() > safe_lg["epa"].mean() else "bad"),
+        card("Cost of each interception", f"{int_cost:.2f}",
+             f"EPA, league {lg_int_cost:.2f} (closer to 0 = cheaper)",
+             "good" if int_cost > lg_int_cost else "bad"))
 
     bm = me.assign(b=band(me["xint"])).groupby("b", observed=True).agg(epa=("epa", "mean"), ir=("interception", "mean"), n=("epa", "size"))
     bl = d.assign(b=band(d["xint"])).groupby("b", observed=True).agg(epa=("epa", "mean"), ir=("interception", "mean"))
@@ -263,13 +319,13 @@ with tabs[0]:
         q = dqb.loc[qb_id]
         lg = drop.loc["All dropbacks"]
         st.caption(f"Every dropback, 2018 to 2026 (sacks and scrambles included), {int(q['dropbacks']):,} dropbacks. All seasons, not affected by filters.")
-        c = st.columns(3)
-        with c[0]: card("Value per dropback", f"{q['epa']:+.3f}", f"EPA, league {lg['mean_league']:+.3f}",
-                        "good" if q["epa"] > lg["mean_league"] else "bad")
-        with c[1]: card("Sack rate", f"{q['sack_rate']:.1f}%", f"league {drop.loc['Sack', 'share_league']:.1f}%",
-                        "good" if q["sack_rate"] < drop.loc["Sack", "share_league"] else "bad")
-        with c[2]: card("Scramble rate", f"{q['scramble_rate']:.1f}%",
-                        f"{q['scramble_epa']:+.3f} EPA each, league {drop.loc['Scramble', 'mean_league']:+.3f}")
+        stats_row(
+            card("Value per dropback", f"{q['epa']:+.3f}", f"EPA, league {lg['mean_league']:+.3f}",
+                 "good" if q["epa"] > lg["mean_league"] else "bad"),
+            card("Sack rate", f"{q['sack_rate']:.1f}%", f"league {drop.loc['Sack', 'share_league']:.1f}%",
+                 "good" if q["sack_rate"] < drop.loc["Sack", "share_league"] else "bad"),
+            card("Scramble rate", f"{q['scramble_rate']:.1f}%",
+                 f"{q['scramble_epa']:+.3f} EPA each, league {drop.loc['Scramble', 'mean_league']:+.3f}"))
     st.write("")
 
     # charting check: throw quality from FTN charters (2022+)
@@ -280,15 +336,15 @@ with tabs[0]:
     if len(ch):
         ch = ch.iloc[0]
         lg_rate = chart["int_worthy"].sum() / chart["throws"].sum() * 100
-        c = st.columns(4)
-        with c[0]: card("INT worthy throws", f"{ch['int_worthy_rate']:.2f}%",
-                        f"league {lg_rate:.2f}%, rank {int(ch['raw_rank'])} of {len(chart)} (p = {ch['raw_p_value']:.3f}, not risk adjusted)",
-                        "good" if ch["int_worthy_rate"] < lg_rate else "bad")
-        with c[1]: card("Adjusted for throw risk", f"{ch['worthy_over_expected']:+.1f}",
-                        f"{int(ch['int_worthy'])} vs {ch['expected_worthy']:.1f} expected, rank {int(ch['rank'])} (p = {ch['adj_p_value']:.2f})",
-                        "good" if ch["worthy_over_expected"] < 0 else "bad")
-        with c[2]: card("Bad throws picked off", f"{ch['worthy_caught_pct']:.0f}%", "share of INT worthy throws that became INTs")
-        with c[3]: card("INTs vs expected (2022+)", f"{int(ch['ints'])} vs {ch['xints']:.1f}", "same seasons, from the model")
+        stats_row(
+            card("INT worthy throws", f"{ch['int_worthy_rate']:.2f}%",
+                 f"league {lg_rate:.2f}%, rank {int(ch['raw_rank'])} of {len(chart)} (p = {ch['raw_p_value']:.3f}, not risk adjusted)",
+                 "good" if ch["int_worthy_rate"] < lg_rate else "bad"),
+            card("Adjusted for throw risk", f"{ch['worthy_over_expected']:+.1f}",
+                 f"{int(ch['int_worthy'])} vs {ch['expected_worthy']:.1f} expected, rank {int(ch['rank'])} (p = {ch['adj_p_value']:.2f})",
+                 "good" if ch["worthy_over_expected"] < 0 else "bad"),
+            card("Bad throws picked off", f"{ch['worthy_caught_pct']:.0f}%", "share of INT worthy throws that became INTs"),
+            card("INTs vs expected (2022+)", f"{int(ch['ints'])} vs {ch['xints']:.1f}", "same seasons, from the model"))
     else:
         st.info("Fewer than 1,000 charted throws since 2022, so no charting check.")
     st.write("")
@@ -300,14 +356,23 @@ with tabs[0]:
     b = bayes[bayes["qb_id"] == qb_id]
     if len(b):
         b = b.iloc[0]
-        c = st.columns(4)
-        with c[0]: card("INT multiplier", f"{b['multiplier']:.2f}", "below 1 = safer than average",
-                        "good" if b["high_90"] < 1 else ("bad" if b["low_90"] > 1 else "neutral"))
-        with c[1]: card("90% interval", f"{b['low_90']:.2f} to {b['high_90']:.2f}")
-        with c[2]: card("Chance better than average", f"{b['prob_better_than_avg'] * 100:.0f}%")
-        with c[3]: card("Bayesian rank", f"{int(b['rank'])} of {len(bayes)}", "QBs with 300+ throws")
+        stats_row(
+            card("INT multiplier", f"{b['multiplier']:.2f}", "below 1 = safer than average",
+                 "good" if b["high_90"] < 1 else ("bad" if b["low_90"] > 1 else "neutral")),
+            card("90% interval", f"{b['low_90']:.2f} to {b['high_90']:.2f}"),
+            card("Chance better than average", f"{b['prob_better_than_avg'] * 100:.0f}%"),
+            card("Bayesian rank", f"{int(b['rank'])} of {len(bayes)}", "QBs with 300+ throws"))
     else:
         st.info("Fewer than 300 throws since 2018, so no Bayesian rating.")
+    st.write("")
+    with st.expander("Limitations"):
+        st.markdown("""
+1. **It can't see why a throw went wrong.** There's no public tracking data on how open the receiver was, where the ball was placed, or the play call. A bad read, a bad throw, a wrong route, and a great defensive play all look the same.
+2. **"Interception worthy" charting is human judgment.** People watching film decide if a throw should have been picked. It's the best public measure of throw quality, but charters can disagree, and it only starts in 2022.
+3. **"Expected" is based on the throws he chose to make.** Throw depth, direction, and getting hit are partly the QB's own choices, so "average for his throws" is not proof those were good choices.
+4. **Single seasons are mostly noise.** Beating your expected INTs one year barely predicts the next (correlation 0.13). Trust multi season totals.
+5. **Many splits are shown here.** After correcting for multiple tests, none of Josh Allen's results are statistically significant.
+""")
 
 # ---------- 2. compare ----------
 with tabs[1]:
@@ -360,13 +425,12 @@ with tabs[2]:
     st.caption("Each interception with the model's risk for that throw. Low risk INTs (routine throws that still got picked) "
                "are the ones most worth checking on film. This data can't say whether the cause was the read, the throw, a tip, or the receiver.")
     lg_ints = d[d["interception"] == 1]
-    low_cut = 0.015
-    c = st.columns(4)
-    with c[0]: card("Interceptions", f"{len(ints)}")
-    with c[1]: card("Low risk INTs", f"{(ints['xint'] < low_cut).mean() * 100:.0f}%",
-                    f"league {(lg_ints['xint'] < low_cut).mean() * 100:.0f}% (risk under 1.5%)")
-    with c[2]: card("Arm punts and heaves", f"{ints['low_cost'].mean() * 100:.0f}%", f"league {lg_ints['low_cost'].mean() * 100:.0f}%")
-    with c[3]: card("Avg risk on his INTs", f"{ints['xint'].mean() * 100:.1f}%", f"league {lg_ints['xint'].mean() * 100:.1f}%")
+    stats_row(
+        card("Interceptions", f"{len(ints)}"),
+        card("Low risk INTs", f"{(ints['xint'] < LOW_CUT).mean() * 100:.0f}%",
+             f"league {(lg_ints['xint'] < LOW_CUT).mean() * 100:.0f}% (risk under 1.5%)"),
+        card("Arm punts and heaves", f"{ints['low_cost'].mean() * 100:.0f}%", f"league {lg_ints['low_cost'].mean() * 100:.0f}%"),
+        card("Avg risk on his INTs", f"{ints['xint'].mean() * 100:.1f}%", f"league {lg_ints['xint'].mean() * 100:.1f}%"))
 
     sort = st.radio("Sort", ["Most surprising (lowest risk) first", "Most expected (highest risk) first", "Most recent first"], horizontal=True)
     if sort.startswith("Most surprising"):
@@ -393,17 +457,17 @@ with tabs[2]:
     fig = go.Figure()
     fig.add_trace(go.Histogram(x=lg_ints["xint"] * 100, histnorm="percent", name="League INTs", marker_color=GRAY, opacity=0.6, xbins=dict(size=1)))
     fig.add_trace(go.Histogram(x=me.loc[me["interception"] == 1, "xint"] * 100, histnorm="percent", name=qb_name, marker_color=ACCENT, opacity=0.75, xbins=dict(size=1)))
-    low_share = (ints["xint"] < low_cut).mean() * 100
+    low_share = (ints["xint"] < LOW_CUT).mean() * 100
     fig.update_layout(barmode="overlay",
                       title=f"{low_share:.0f}% of {qb_name}'s interceptions came on low risk throws "
-                            f"(league {(lg_ints['xint'] < low_cut).mean() * 100:.0f}%)",
+                            f"(league {(lg_ints['xint'] < LOW_CUT).mean() * 100:.0f}%)",
                       xaxis_title="Model INT risk on the throw (%)", yaxis_title="% of interceptions")
     plot_chart(fig)
 
 # ---------- 4. situations ----------
 with tabs[3]:
-    st.caption("Blue = actual INT rate, gray = what the model expects for the same throws. "
-               "Blue taller than gray = more interceptions than expected in that situation.")
+    st.caption("Yellow = actual INT rate, gray = what the model expects for the same throws. "
+               "Yellow taller than gray = more interceptions than expected in that situation.")
 
     def situation_chart(col, order, title):
         g = me.groupby(col, observed=True).apply(summarize, include_groups=False).reindex(order).dropna(subset=["throws"])
@@ -619,4 +683,4 @@ a QB's throws gives his **expected interceptions**. Actual minus expected is **i
 st.divider()
 st.caption("Data: nflverse play by play, 2018 to 2026, with FTN charting from 2022. "
            "Model: XGBoost expected interception probability, 5 fold cross validation grouped by game. "
-           "Built by Ayaan Zaheer · [Source code on GitHub](https://github.com/ayaanzaheer/qb-interception-analysis)")
+           "Built by Ayaan Zaheer. [Source code on GitHub](https://github.com/ayaanzaheer/qb-interception-analysis)")
